@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TODO Widget
+Comment=Desktop TODO list widget
+Exec=python3 /home/cgsolis-cal-r2/Documentos/proyectos/personal/to-do/todo_widget.py
+Icon=view-list-symbolic
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true

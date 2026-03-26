@@ -1,0 +1,43 @@
+"""Entry point for TODO Widget."""
+
+import os
+import signal
+import sys
+
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, GLib
+
+from .constants import CONFIG_FILE, TASKS_FILE
+from .persistence import ConfigStore, TaskStore
+from .themes import ThemeManager
+from .window import TodoWidget
+from .tray import TrayIndicator
+
+
+def main():
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    if os.environ.get("GDK_BACKEND") != "x11":
+        env = {**os.environ, "GDK_BACKEND": "x11"}
+        if getattr(sys, 'frozen', False):
+            exe = os.path.abspath(sys.argv[0])
+            os.execvpe(exe, [exe], env)
+        else:
+            os.execvpe("python3", ["python3", "-m", "todo_widget"], env)
+
+    GLib.set_prgname("todo-widget")
+    GLib.set_application_name("TODO Widget")
+
+    config = ConfigStore(CONFIG_FILE)
+    tasks = TaskStore(TASKS_FILE)
+    theme = ThemeManager(config)
+
+    widget = TodoWidget(config, tasks, theme)
+    TrayIndicator(widget)
+    widget.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

