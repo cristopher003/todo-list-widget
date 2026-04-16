@@ -40,7 +40,7 @@ for f in todo_widget/__init__.py todo_widget/constants.py todo_widget/models.py 
          todo_widget/persistence.py todo_widget/themes.py todo_widget/notify.py \
          todo_widget/pomodoro.py todo_widget/window.py todo_widget/tray.py \
          todo_widget/sound.py todo_widget/notification_scheduler.py \
-         todo_widget/visual_effects.py; do
+         todo_widget/visual_effects.py todo_widget/fab.py; do
     echo "  Codificando $f..."
     encode_file "$f" "$DIST_DIR/$f"
 done

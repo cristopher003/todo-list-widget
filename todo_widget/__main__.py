@@ -12,6 +12,7 @@ from .constants import CONFIG_FILE, TASKS_FILE
 from .persistence import ConfigStore, TaskStore
 from .themes import ThemeManager
 from .window import TodoWidget
+from .fab import FloatingIcon
 from .tray import TrayIndicator
 
 
@@ -33,8 +34,20 @@ def main():
     tasks = TaskStore(TASKS_FILE)
     theme = ThemeManager(config)
 
-    widget = TodoWidget(config, tasks, theme)
-    TrayIndicator(widget)
+    def show_widget():
+        fab.hide()
+        widget.show_all()
+
+    def hide_widget():
+        widget.save_position()
+        widget.hide()
+        fab.update_badge()
+        fab.position_window()
+        fab.show_all()
+
+    fab = FloatingIcon(config, theme, tasks, on_click=show_widget)
+    widget = TodoWidget(config, tasks, theme, on_minimize=hide_widget)
+    TrayIndicator(widget, on_show=show_widget, on_hide=hide_widget)
     widget.show_all()
     Gtk.main()
 

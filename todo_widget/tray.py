@@ -7,8 +7,10 @@ from gi.repository import AyatanaAppIndicator3 as AppIndicator3
 
 
 class TrayIndicator:
-    def __init__(self, widget):
+    def __init__(self, widget, on_show=None, on_hide=None):
         self._widget = widget
+        self._on_show = on_show
+        self._on_hide = on_hide
         self._indicator = AppIndicator3.Indicator.new(
             "todo-widget", "view-list-symbolic",
             AppIndicator3.IndicatorCategory.APPLICATION_STATUS,
@@ -39,18 +41,30 @@ class TrayIndicator:
         menu.show_all()
         self._indicator.set_menu(menu)
 
-    def _on_toggle(self, item):
-        if self._widget.get_visible():
-            self._widget.hide()
+    def _show(self):
+        if self._on_show:
+            self._on_show()
         else:
             self._widget.show_all()
 
+    def _hide(self):
+        if self._on_hide:
+            self._on_hide()
+        else:
+            self._widget.hide()
+
+    def _on_toggle(self, item):
+        if self._widget.get_visible():
+            self._hide()
+        else:
+            self._show()
+
     def _on_focus_add(self, item):
         if not self._widget.get_visible():
-            self._widget.show_all()
+            self._show()
         self._widget.focus_entry()
 
     def _on_pomo(self, item):
         if not self._widget.get_visible():
-            self._widget.show_all()
+            self._show()
         self._widget.start_pomodoro()

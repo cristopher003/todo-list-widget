@@ -24,6 +24,8 @@ POMODORO_LONG_BREAK = 15 * 60
 
 DEFAULT_FOLDER = "General"
 
+FAB_SIZE = 48
+
 DEFAULT_NOTIFICATION_CONFIG = {
     "enabled": True,
     "upcoming_enabled": True,

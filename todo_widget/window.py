@@ -27,11 +27,12 @@ from .components.task_reminder_popover import TaskReminderDialog
 
 
 class TodoWidget(Gtk.Window):
-    def __init__(self, config, task_store, theme_manager):
+    def __init__(self, config, task_store, theme_manager, on_minimize=None):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self._config = config
         self._tasks = task_store
         self._theme = theme_manager
+        self._on_minimize = on_minimize
         self._filter_priority = "all"
         self._current_folder = config.get("current_folder", DEFAULT_FOLDER)
 
@@ -173,6 +174,7 @@ class TodoWidget(Gtk.Window):
         self._header = HeaderBar(
             self, lambda b: self.hide(), self._show_theme_menu,
             on_notifications_click=self._show_notification_settings,
+            on_minimize=lambda b: self._on_minimize() if self._on_minimize else self.hide(),
         )
         main_box.pack_start(self._header, False, False, 0)
 

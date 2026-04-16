@@ -4,7 +4,7 @@ from gi.repository import Gtk, Gdk
 
 
 class HeaderBar(Gtk.EventBox):
-    def __init__(self, window, on_close, on_theme_click, on_notifications_click=None):
+    def __init__(self, window, on_close, on_theme_click, on_notifications_click=None, on_minimize=None):
         super().__init__()
         self._window = window
         self._dragging = False
@@ -48,8 +48,17 @@ class HeaderBar(Gtk.EventBox):
         close_btn = Gtk.Button(label="\u2715")
         close_btn.get_style_context().add_class("close-btn")
         close_btn.set_relief(Gtk.ReliefStyle.NONE)
+        close_btn.set_tooltip_text("Cerrar")
         close_btn.connect("clicked", on_close)
         box.pack_end(close_btn, False, False, 0)
+
+        if on_minimize:
+            min_btn = Gtk.Button(label="\u2500")
+            min_btn.get_style_context().add_class("close-btn")
+            min_btn.set_relief(Gtk.ReliefStyle.NONE)
+            min_btn.set_tooltip_text("Minimizar")
+            min_btn.connect("clicked", on_minimize)
+            box.pack_end(min_btn, False, False, 0)
 
         self.add(box)
 
