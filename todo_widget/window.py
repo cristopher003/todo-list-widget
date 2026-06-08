@@ -7,9 +7,10 @@ from gi.repository import Gtk, Gdk, GLib
 
 from .constants import (
     DEFAULT_WIDTH, DEFAULT_HEIGHT, MIN_WIDTH, MIN_HEIGHT,
-    DEFAULT_FOLDER, PRIORITIES,
+    DEFAULT_FOLDER, PRIORITIES, NOTES_FILE,
 )
 from .models import Task, parse_due
+from .persistence import NoteStore
 from .notify import notify
 from .notification_scheduler import NotificationScheduler
 from .pomodoro import PomodoroTimer
@@ -24,6 +25,7 @@ from .components.task_list import TaskListView
 from .components.folder_bar import FolderBar
 from .components.notification_settings import NotificationSettingsDialog
 from .components.task_reminder_popover import TaskReminderDialog
+from .components.notes_panel import NotesPanel
 
 
 class TodoWidget(Gtk.Window):
@@ -35,6 +37,7 @@ class TodoWidget(Gtk.Window):
         self._on_minimize = on_minimize
         self._filter_priority = "all"
         self._current_folder = config.get("current_folder", DEFAULT_FOLDER)
+        self._notes_visible = False
 
         self._setup_window()
         self._theme.apply()
@@ -51,9 +54,15 @@ class TodoWidget(Gtk.Window):
             visual_fn=self._visual_fx,
         )
 
+        # Notes
+        self._notes = NoteStore(NOTES_FILE)
+
         self._build_ui()
         self._position_window()
         self._notif_scheduler.start()
+
+        # Keyboard shortcut for notes toggle
+        self.connect("key-press-event", self._on_key_press)
 
     # --- Window setup ---
 
@@ -178,6 +187,18 @@ class TodoWidget(Gtk.Window):
         )
         main_box.pack_start(self._header, False, False, 0)
 
+        # Notes toggle button
+        notes_toggle_btn = Gtk.ToggleButton(label="\U0001f4dd")
+        notes_toggle_btn.set_tooltip_text("Notas (Ctrl+Shift+N)")
+        notes_toggle_btn.connect("toggled", self._on_notes_toggle)
+        # Get header box and pack the toggle button
+        header_box = self._header.get_child()
+        if header_box:
+            # Insert after title
+            title_label = header_box.get_children()[0]
+            header_box.reorder_child(title_label, 0)
+            header_box.pack_start(notes_toggle_btn, False, False, 4)
+
         # Stats
         stats_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         stats_box.set_margin_bottom(4)
@@ -248,6 +269,15 @@ class TodoWidget(Gtk.Window):
         bottom_box.pack_end(resize_grip, False, False, 0)
         main_box.pack_start(bottom_box, False, False, 2)
 
+        # Notes panel (hidden by default)
+        self._notes_panel = NotesPanel(
+            self._notes, self._theme,
+            on_notes_changed=self._on_notes_changed,
+        )
+        self._notes_panel.set_no_show_all(True)
+        self._notes_panel.hide()
+        main_box.pack_start(self._notes_panel, True, True, 0)
+
         self._refresh()
 
     # --- Refresh all views ---
@@ -287,6 +317,45 @@ class TodoWidget(Gtk.Window):
         self._progress_bar.set_fraction(done / total if total > 0 else 0)
         self._remove_btn.set_sensitive(done > 0)
         self._remove_btn.set_opacity(0.7 if done > 0 else 0.3)
+
+    # --- Notes ---
+
+    def _on_notes_toggle(self, btn):
+        self._notes_visible = btn.get_active()
+        if self._notes_visible:
+            self._notes_panel.show()
+            self._task_list.hide()
+            self._task_entry.hide()
+            self._folder_bar.hide()
+            self._filter_bar.hide()
+            self._stats_label.hide()
+            self._progress_bar.hide()
+            self._remove_btn.hide()
+        else:
+            self._notes_panel.hide()
+            self._task_list.show()
+            self._task_entry.show()
+            self._folder_bar.show()
+            self._filter_bar.show()
+            self._stats_label.show()
+            self._progress_bar.show()
+            self._remove_btn.show()
+
+    def _on_notes_changed(self):
+        # Could update stats or do other things when notes change
+        pass
+
+    def _on_key_press(self, widget, event):
+        # Ctrl+Shift+N to toggle notes (to avoid conflict with task entry)
+        if event.state & Gdk.ModifierType.CONTROL_MASK:
+            if event.keyval == Gdk.KEY_N and event.state & Gdk.ModifierType.SHIFT_MASK:
+                # Find the toggle button and toggle it
+                header_box = self._header.get_child()
+                for child in header_box.get_children():
+                    if isinstance(child, Gtk.ToggleButton):
+                        child.set_active(not child.get_active())
+                        return True
+        return False
 
     # --- Theme ---
 
@@ -396,6 +465,11 @@ class TodoWidget(Gtk.Window):
         reminder_item.connect("activate", lambda _: self._show_task_reminder(index))
         menu.append(reminder_item)
 
+        # Notes
+        notes_item = Gtk.MenuItem(label="\U0001f4cb Notas...")
+        notes_item.connect("activate", lambda _: self._edit_task_notes(index))
+        menu.append(notes_item)
+
         menu.append(Gtk.SeparatorMenuItem())
         del_item = Gtk.MenuItem(label="\U0001f5d1 Eliminar")
         del_item.connect("activate", lambda _: self._delete_task(index))
@@ -424,6 +498,35 @@ class TodoWidget(Gtk.Window):
             tasks[index].due = due_value
             self._tasks.save()
             self._refresh()
+
+    def _edit_task_notes(self, index):
+        tasks = self._tasks.tasks
+        if index >= len(tasks):
+            return
+        task = tasks[index]
+        dialog = Gtk.Dialog(
+            title=f"Notas: {task.text[:30]}{'...' if len(task.text) > 30 else ''}",
+            transient_for=self,
+            flags=0,
+        )
+        dialog.add_buttons(
+            Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+            Gtk.STOCK_SAVE, Gtk.ResponseType.OK,
+        )
+        dialog.set_default_size(400, 300)
+        textview = Gtk.TextView()
+        textview.set_wrap_mode(Gtk.WrapMode.WORD)
+        buf = textview.get_buffer()
+        buf.set_text(task.notes or "", -1)
+        box = dialog.get_content_area()
+        box.add(Gtk.Label(label="Notas adicionales (opcional):"))
+        box.add(textview)
+        box.show_all()
+        if dialog.run() == Gtk.ResponseType.OK:
+            start, end = buf.get_bounds()
+            task.notes = buf.get_text(start, end, False).strip()
+            self._tasks.save()
+        dialog.destroy()
 
     def _delete_task(self, index):
         self._tasks.remove(index)

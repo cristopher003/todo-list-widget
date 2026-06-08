@@ -31,6 +31,7 @@ python3 todo_widget.py
 | **Editar tarea** | Doble click en el texto o click derecho > Editar |
 | **Eliminar tarea** | Click derecho > Eliminar |
 | **Limpiar completadas** | Boton "Limpiar completadas" |
+| **Notas de tarea** | Click derecho > Notas... (agregar o editar notas adicionales) |
 
 ### Carpetas
 

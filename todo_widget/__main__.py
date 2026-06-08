@@ -36,7 +36,7 @@ def main():
 
     def show_widget():
         fab.hide()
-        widget.show_all()
+        widget.show()
 
     def hide_widget():
         widget.save_position()

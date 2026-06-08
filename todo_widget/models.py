@@ -1,8 +1,8 @@
-"""Task model and date utilities."""
+"""Task and Note models with date utilities."""
 
 from dataclasses import dataclass, field
 from datetime import datetime, date, timedelta
-from typing import Optional
+from typing import Optional, List
 
 from .constants import DEFAULT_FOLDER, PRIORITIES
 
@@ -18,6 +18,7 @@ class Task:
     folder: str = DEFAULT_FOLDER
     reminders: Optional[list] = None
     last_notified: Optional[str] = None
+    notes: str = ""
 
     def toggle(self):
         self.done = not self.done
@@ -34,6 +35,7 @@ class Task:
             "folder": self.folder,
             "reminders": self.reminders,
             "last_notified": self.last_notified,
+            "notes": self.notes,
         }
 
     @classmethod
@@ -48,6 +50,7 @@ class Task:
             folder=d.get("folder", DEFAULT_FOLDER),
             reminders=d.get("reminders"),
             last_notified=d.get("last_notified"),
+            notes=d.get("notes", ""),
         )
 
     @property
@@ -57,6 +60,43 @@ class Task:
             PRIORITIES.get(self.priority, {}).get("order", 3),
             self.due or "9999-99-99",
         )
+
+
+@dataclass
+class Note:
+    title: str
+    content: str = ""
+    folder: str = DEFAULT_FOLDER
+    created: str = field(default_factory=lambda: datetime.now().isoformat())
+    modified: str = field(default_factory=lambda: datetime.now().isoformat())
+
+    def to_dict(self) -> dict:
+        return {
+            "title": self.title,
+            "content": self.content,
+            "folder": self.folder,
+            "created": self.created,
+            "modified": self.modified,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Note":
+        return cls(
+            title=d["title"],
+            content=d.get("content", ""),
+            folder=d.get("folder", DEFAULT_FOLDER),
+            created=d.get("created", datetime.now().isoformat()),
+            modified=d.get("modified", datetime.now().isoformat()),
+        )
+
+    def update_content(self, title: str = None, content: str = None, folder: str = None):
+        if title is not None:
+            self.title = title
+        if content is not None:
+            self.content = content
+        if folder is not None:
+            self.folder = folder
+        self.modified = datetime.now().isoformat()
 
 
 def parse_due(text: str) -> Optional[str]:

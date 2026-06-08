@@ -175,10 +175,14 @@ class FloatingIcon(Gtk.Window):
                     geo.y <= y < geo.y + geo.height):
                 self.move(x, y)
                 return
-        self.position_window.__wrapped__ = True  # prevent recursion
-        self._config.set("fab_x", None)
-        self._config.set("fab_y", None)
-        self.position_window()
+        self._config.update({"fab_x": None, "fab_y": None})
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        geo = monitor.get_geometry()
+        self.move(
+            geo.x + geo.width - FAB_SIZE - 30,
+            geo.y + geo.height - FAB_SIZE - 60,
+        )
 
     def _save_position(self):
         x, y = self.get_position()

@@ -5,6 +5,7 @@ import os
 DATA_DIR = os.path.expanduser("~/.local/share/todo-widget")
 TASKS_FILE = os.path.join(DATA_DIR, "tasks.json")
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+NOTES_FILE = os.path.join(DATA_DIR, "notes.json")
 
 DEFAULT_WIDTH = 300
 DEFAULT_HEIGHT = 500
