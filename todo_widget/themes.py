@@ -264,6 +264,27 @@ scrolledwindow {{ background-color: transparent; }}
 .notif-bell {{ font-size: 14px; }}
 .notif-section-title {{ font-weight: bold; font-size: 12px; color: {t['text']}; }}
 .notif-switch-label {{ font-size: 12px; color: {t['text_dim']}; }}
+.stats-label {{ font-size: 12px; color: {t['text_dim']}; }}
+row:selected {{ background-color: {t['btn_hover']}; border-left: 3px solid {t['accent']}; }}
+row:selected:hover {{ background-color: {t['btn_hover']}; }}
+.folder-today {{ color: {t['accent']}; border-color: {t['accent']}; font-weight: bold; }}
+.folder-today.folder-active {{ background: {t['btn_hover']}; color: {t['accent']}; border-color: {t['accent']}; }}
+.note-indicator {{ font-size: 10px; color: {t['muted']}; padding: 0 2px; }}
+.note-list-title {{ font-size: 12px; color: {t['text']}; }}
+.note-list-folder {{ font-size: 10px; color: {t['muted']}; }}
+.remove-btn {{
+    font-size: 11px; color: {t['muted']};
+    background: transparent;
+    border: 1px dashed {t['entry_border']};
+    border-radius: 4px; padding: 3px 8px;
+}}
+.remove-btn:hover {{ color: {t['text']}; background: {t['row_hover']}; }}
+.notes-editor textview {{
+    background: {t['entry_bg']};
+    color: {t['text']};
+    border-radius: 4px;
+    padding: 4px;
+}}
 """.encode()
 
 

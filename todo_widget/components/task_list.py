@@ -80,6 +80,10 @@ class TaskListView(Gtk.ScrolledWindow):
             check.set_active(task.done)
             check.connect("toggled", self._handle_toggle, real_index)
             self._apply_strikethrough(check, task.done)
+            check_lbl = check.get_child()
+            if check_lbl:
+                check_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                check_lbl.set_max_width_chars(38)
             row_box.pack_start(check, True, True, 0)
 
             due_text = format_due(task.due, theme)
@@ -87,6 +91,13 @@ class TaskListView(Gtk.ScrolledWindow):
                 due_lbl = Gtk.Label()
                 due_lbl.set_markup(due_text)
                 row_box.pack_end(due_lbl, False, False, 4)
+
+            if task.notes:
+                note_lbl = Gtk.Label(label="📋")
+                note_lbl.get_style_context().add_class("note-indicator")
+                preview = task.notes[:80] + ("…" if len(task.notes) > 80 else "")
+                note_lbl.set_tooltip_text(preview)
+                row_box.pack_end(note_lbl, False, False, 0)
 
             row.add(row_box)
             row.connect("button-press-event", self._handle_click, real_index)

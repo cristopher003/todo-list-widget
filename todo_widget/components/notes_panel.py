@@ -1,6 +1,6 @@
 """Notes panel component with list view and editor."""
 
-from gi.repository import Gtk, Gdk
+from gi.repository import Gtk, Gdk, Pango
 
 from ..constants import DEFAULT_FOLDER
 from ..models import Note
@@ -90,13 +90,18 @@ class NotesPanel(Gtk.Box):
         
         content_sw = Gtk.ScrolledWindow()
         content_sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        
+
         self._content_text = Gtk.TextView()
         self._content_text.set_wrap_mode(Gtk.WrapMode.WORD)
+        self._content_text.get_style_context().add_class("notes-editor")
+        self._content_text.set_left_margin(6)
+        self._content_text.set_right_margin(6)
+        self._content_text.set_top_margin(6)
+        self._content_text.set_bottom_margin(6)
         self._content_text.get_buffer().connect("changed", self._on_content_changed)
         self._content_text.connect("focus-out-event", self._on_content_focus_out)
         content_sw.add(self._content_text)
-        
+
         editor_box.pack_start(content_sw, True, True, 0)
         
         self._info_label = Gtk.Label()
@@ -140,14 +145,26 @@ class NotesPanel(Gtk.Box):
         
         for note in notes:
             real_index = self._store.notes.index(note)
-            
+
             row = Gtk.ListBoxRow()
             row._note_index = real_index
-            
-            label = Gtk.Label(label=note.title, xalign=0)
-            label.set_padding(4, 4)
-            row.add(label)
-            
+
+            item_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            item_box.set_margin_start(6)
+            item_box.set_margin_end(6)
+            item_box.set_margin_top(4)
+            item_box.set_margin_bottom(4)
+
+            title_lbl = Gtk.Label(label=note.title, xalign=0)
+            title_lbl.get_style_context().add_class("note-list-title")
+            title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            item_box.pack_start(title_lbl, False, False, 0)
+
+            folder_lbl = Gtk.Label(label=note.folder, xalign=0)
+            folder_lbl.get_style_context().add_class("note-list-folder")
+            item_box.pack_start(folder_lbl, False, False, 0)
+
+            row.add(item_box)
             self._notes_list.add(row)
         
         self._notes_list.show_all()

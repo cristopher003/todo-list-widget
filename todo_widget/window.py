@@ -333,12 +333,13 @@ class TodoWidget(Gtk.Window):
             if not t.done and t.due and t.due < date.today().isoformat()
         )
         theme = self._theme.current
-        parts = [f"{done}/{total}"]
+        pending = total - done
+        parts = [f"{done} hechas · {pending} pendientes"]
         if today_done:
-            parts.append(f"{today_done} hoy")
+            parts.append(f"{today_done} completadas hoy")
         if overdue:
             parts.append(f"<span foreground='{theme['due_overdue']}'>{overdue} vencidas</span>")
-        self._stats_label.set_markup("  ".join(parts))
+        self._stats_label.set_markup("  ·  ".join(parts))
         self._progress_bar.set_fraction(done / total if total > 0 else 0)
         self._remove_btn.set_sensitive(done > 0)
         self._remove_btn.set_opacity(0.7 if done > 0 else 0.3)
