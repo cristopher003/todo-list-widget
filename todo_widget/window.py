@@ -7,7 +7,7 @@ from gi.repository import Gtk, Gdk, GLib
 
 from .constants import (
     DEFAULT_WIDTH, DEFAULT_HEIGHT, MIN_WIDTH, MIN_HEIGHT,
-    DEFAULT_FOLDER, PRIORITIES, NOTES_FILE,
+    DEFAULT_FOLDER, TODAY_FOLDER, PRIORITIES, NOTES_FILE,
 )
 from .models import Task, parse_due
 from .persistence import NoteStore
@@ -38,6 +38,7 @@ class TodoWidget(Gtk.Window):
         self._filter_priority = "all"
         self._current_folder = config.get("current_folder", DEFAULT_FOLDER)
         self._notes_visible = False
+        self._search_query = ""
 
         self._setup_window()
         self._theme.apply()
@@ -227,6 +228,12 @@ class TodoWidget(Gtk.Window):
         )
         main_box.pack_start(self._folder_bar, False, False, 0)
 
+        # Search
+        self._search_entry = Gtk.SearchEntry()
+        self._search_entry.set_placeholder_text("Buscar tareas... (Ctrl+F)")
+        self._search_entry.connect("search-changed", self._on_search_changed)
+        main_box.pack_start(self._search_entry, False, False, 2)
+
         # Filters
         self._filter_bar = FilterBar(on_filter_change=self._on_filter_change)
         main_box.pack_start(self._filter_bar, False, False, 0)
@@ -283,20 +290,38 @@ class TodoWidget(Gtk.Window):
     # --- Refresh all views ---
 
     def _refresh(self):
-        self._task_list.rebuild(self._current_folder, self._filter_priority)
+        self._task_list.rebuild(
+            self._current_folder, self._filter_priority,
+            search_query=self._search_query,
+        )
         self._rebuild_folders()
         self._update_stats()
 
     def _rebuild_folders(self):
+        from .components.task_list import is_today_task
         folders = self._tasks.get_folders(self._config.get("folders", []))
         counts = {}
+        today_count = 0
         for task in self._tasks.tasks:
             if not task.done:
                 counts[task.folder] = counts.get(task.folder, 0) + 1
+                if is_today_task(task):
+                    today_count += 1
+        counts[TODAY_FOLDER] = today_count
         self._folder_bar.rebuild(folders, self._current_folder, counts)
 
     def _update_stats(self):
-        folder_tasks = [t for t in self._tasks.tasks if t.folder == self._current_folder]
+        from .components.task_list import is_today_task
+        if self._current_folder == TODAY_FOLDER:
+            folder_tasks = [t for t in self._tasks.tasks if is_today_task(t)]
+        else:
+            folder_tasks = [t for t in self._tasks.tasks if t.folder == self._current_folder]
+
+        # Apply search filter to stats if search is active
+        if self._search_query:
+            q = self._search_query.lower()
+            folder_tasks = [t for t in folder_tasks if q in t.text.lower()]
+
         total = len(folder_tasks)
         done = sum(1 for t in folder_tasks if t.done)
         today_done = sum(
@@ -328,6 +353,7 @@ class TodoWidget(Gtk.Window):
             self._task_entry.hide()
             self._folder_bar.hide()
             self._filter_bar.hide()
+            self._search_entry.hide()
             self._stats_label.hide()
             self._progress_bar.hide()
             self._remove_btn.hide()
@@ -337,6 +363,7 @@ class TodoWidget(Gtk.Window):
             self._task_entry.show()
             self._folder_bar.show()
             self._filter_bar.show()
+            self._search_entry.show()
             self._stats_label.show()
             self._progress_bar.show()
             self._remove_btn.show()
@@ -346,15 +373,61 @@ class TodoWidget(Gtk.Window):
         pass
 
     def _on_key_press(self, widget, event):
-        # Ctrl+Shift+N to toggle notes (to avoid conflict with task entry)
-        if event.state & Gdk.ModifierType.CONTROL_MASK:
-            if event.keyval == Gdk.KEY_N and event.state & Gdk.ModifierType.SHIFT_MASK:
-                # Find the toggle button and toggle it
-                header_box = self._header.get_child()
-                for child in header_box.get_children():
-                    if isinstance(child, Gtk.ToggleButton):
-                        child.set_active(not child.get_active())
-                        return True
+        ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
+        alt = bool(event.state & Gdk.ModifierType.MOD1_MASK)
+        shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
+
+        # Ctrl+Shift+N — toggle notes panel
+        if ctrl and shift and event.keyval == Gdk.KEY_N:
+            header_box = self._header.get_child()
+            for child in header_box.get_children():
+                if isinstance(child, Gtk.ToggleButton):
+                    child.set_active(not child.get_active())
+                    return True
+
+        # Ctrl+F — focus search entry
+        if ctrl and event.keyval == Gdk.KEY_f:
+            self._search_entry.grab_focus()
+            return True
+
+        # Ctrl+T — activate Today view
+        if ctrl and event.keyval == Gdk.KEY_t:
+            self._on_folder_select(TODAY_FOLDER)
+            return True
+
+        # Alt+N — focus task entry
+        if alt and event.keyval == Gdk.KEY_n:
+            self._task_entry.focus()
+            return True
+
+        # Space and Delete only when focus is NOT in a text entry
+        focused = self.get_focus()
+        if isinstance(focused, Gtk.Entry):
+            return False
+
+        # Space — toggle done on selected task
+        if event.keyval == Gdk.KEY_space:
+            idx = self._task_list.get_selected_index()
+            if idx is not None:
+                tasks = self._tasks.tasks
+                if idx < len(tasks):
+                    task = tasks[idx]
+                    task.done = not task.done
+                    task.completed_at = (
+                        __import__("datetime").datetime.now().isoformat()
+                        if task.done else None
+                    )
+                    self._tasks.save()
+                    self._refresh()
+                    return True
+
+        # Delete — remove selected task
+        if event.keyval == Gdk.KEY_Delete:
+            idx = self._task_list.get_selected_index()
+            if idx is not None:
+                self._delete_task(idx)
+                return True
+
         return False
 
     # --- Theme ---
@@ -549,6 +622,9 @@ class TodoWidget(Gtk.Window):
         self._refresh()
 
     def _on_folder_rename(self, old_name, new_name):
+        # TODAY_FOLDER is virtual — cannot be renamed
+        if old_name == TODAY_FOLDER:
+            return
         for t in self._tasks.tasks:
             if t.folder == old_name:
                 t.folder = new_name
@@ -564,6 +640,9 @@ class TodoWidget(Gtk.Window):
         self._refresh()
 
     def _on_folder_delete(self, folder_name):
+        # TODAY_FOLDER is virtual — cannot be deleted
+        if folder_name == TODAY_FOLDER:
+            return
         for t in self._tasks.tasks:
             if t.folder == folder_name:
                 t.folder = DEFAULT_FOLDER
@@ -576,11 +655,20 @@ class TodoWidget(Gtk.Window):
         self._config.update({"folders": folders, "current_folder": self._current_folder})
         self._refresh()
 
+    # --- Search ---
+
+    def _on_search_changed(self, entry):
+        self._search_query = entry.get_text()
+        self._refresh()
+
     # --- Filter ---
 
     def _on_filter_change(self, filter_id):
         self._filter_priority = filter_id
-        self._task_list.rebuild(self._current_folder, self._filter_priority)
+        self._task_list.rebuild(
+            self._current_folder, self._filter_priority,
+            search_query=self._search_query,
+        )
         self._update_stats()
 
     # --- Pomodoro ---

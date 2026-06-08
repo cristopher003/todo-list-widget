@@ -2,7 +2,7 @@
 
 import json
 import os
-from typing import List
+from typing import List, Tuple
 
 from .constants import DATA_DIR
 from .models import Task, Note
@@ -106,6 +106,16 @@ class TaskStore:
 
     def sorted_with_indices(self):
         return sorted(enumerate(self.tasks), key=lambda x: x[1].sort_key)
+
+    def search_tasks(self, query: str) -> List[Tuple[int, Task]]:
+        """Return (index, task) pairs matching query substring (case-insensitive).
+
+        If query is empty or None, returns all tasks with their original indices.
+        """
+        if not query:
+            return list(enumerate(self.tasks))
+        q = query.lower()
+        return [(i, t) for i, t in enumerate(self.tasks) if q in t.text.lower()]
 
 
 class NoteStore:

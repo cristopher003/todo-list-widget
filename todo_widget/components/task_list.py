@@ -1,11 +1,28 @@
 """Task list display with sorting, filtering, and inline editing."""
 
-from datetime import date, timedelta
+from datetime import date
+from typing import Optional
 
 from gi.repository import Gtk, Gdk, GLib, Pango
 
-from ..constants import PRIORITIES, DEFAULT_FOLDER
+from ..constants import PRIORITIES, DEFAULT_FOLDER, TODAY_FOLDER
 from ..models import format_due
+
+
+def is_today_task(task) -> bool:
+    """Return True if task.due is today or overdue (due <= today).
+
+    Returns False for tasks with no due date, None, empty string,
+    or an unparseable / invalid date string.
+    """
+    if not task.due:
+        return False
+    try:
+        # Validate that it's a real ISO date before comparing
+        date.fromisoformat(task.due)
+        return task.due <= date.today().isoformat()
+    except (TypeError, AttributeError, ValueError):
+        return False
 
 
 class TaskListView(Gtk.ScrolledWindow):
@@ -22,21 +39,37 @@ class TaskListView(Gtk.ScrolledWindow):
         self._on_context_menu = on_context_menu
 
         self._listbox = Gtk.ListBox()
-        self._listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.add(self._listbox)
 
-    def rebuild(self, folder: str, priority_filter: str):
+    def rebuild(self, folder: str, priority_filter: str, search_query: str = ""):
         for child in self._listbox.get_children():
             self._listbox.remove(child)
 
         theme = self._theme.current
+        is_today_mode = folder == TODAY_FOLDER
+
         for real_index, task in self._store.sorted_with_indices():
-            if task.folder != folder:
-                continue
+            # --- Folder filter ---
+            if is_today_mode:
+                if not is_today_task(task):
+                    continue
+            else:
+                if task.folder != folder:
+                    continue
+
+            # --- Priority filter ---
             if priority_filter != "all" and task.priority != priority_filter:
                 continue
 
+            # --- Search filter (composable) ---
+            if search_query and search_query.lower() not in task.text.lower():
+                continue
+
             row = Gtk.ListBoxRow()
+            # Store real index on the row for later lookup
+            row.real_index = real_index
+
             row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
 
             prio_label = Gtk.Label(label=PRIORITIES[task.priority]["label"])
@@ -61,6 +94,13 @@ class TaskListView(Gtk.ScrolledWindow):
 
         self._listbox.show_all()
 
+    def get_selected_index(self) -> Optional[int]:
+        """Return the real_index of the selected task, or None if nothing is selected."""
+        row = self._listbox.get_selected_row()
+        if row is None:
+            return None
+        return getattr(row, "real_index", None)
+
     def _handle_toggle(self, check, index):
         self._apply_strikethrough(check, check.get_active())
         self._on_toggle(index, check.get_active())
@@ -78,26 +118,26 @@ class TaskListView(Gtk.ScrolledWindow):
         tasks = self._store.tasks
         if index >= len(tasks):
             return
-        task = tasks[index]
+        # Find the row whose real_index matches (not by task.text)
         for row in self._listbox.get_children():
+            if getattr(row, "real_index", None) != index:
+                continue
             row_box = row.get_child()
             if row_box is None:
                 continue
-            for child in row_box.get_children():
-                if isinstance(child, Gtk.CheckButton) and child.get_label() == task.text:
-                    for c in row_box.get_children():
-                        row_box.remove(c)
-                    edit_entry = Gtk.Entry()
-                    edit_entry.set_text(task.text)
-                    edit_entry.connect("activate", self._finish_edit, index)
-                    edit_entry.connect("focus-out-event", lambda e, ev: GLib.idle_add(self._on_edit))
-                    edit_entry.connect("key-press-event",
-                                       lambda e, ev: self._on_edit() or True if ev.keyval == Gdk.KEY_Escape else False)
-                    row_box.pack_start(edit_entry, True, True, 0)
-                    row_box.show_all()
-                    edit_entry.grab_focus()
-                    edit_entry.select_region(0, -1)
-                    return
+            for c in row_box.get_children():
+                row_box.remove(c)
+            edit_entry = Gtk.Entry()
+            edit_entry.set_text(tasks[index].text)
+            edit_entry.connect("activate", self._finish_edit, index)
+            edit_entry.connect("focus-out-event", lambda e, ev: GLib.idle_add(self._on_edit))
+            edit_entry.connect("key-press-event",
+                               lambda e, ev: self._on_edit() or True if ev.keyval == Gdk.KEY_Escape else False)
+            row_box.pack_start(edit_entry, True, True, 0)
+            row_box.show_all()
+            edit_entry.grab_focus()
+            edit_entry.select_region(0, -1)
+            return
 
     def _finish_edit(self, entry, index):
         new_text = entry.get_text().strip()

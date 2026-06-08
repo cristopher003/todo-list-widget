@@ -2,7 +2,7 @@
 
 from gi.repository import Gtk, Gdk, GLib
 
-from ..constants import DEFAULT_FOLDER
+from ..constants import DEFAULT_FOLDER, TODAY_FOLDER
 
 
 class FolderBar(Gtk.ScrolledWindow):
@@ -26,6 +26,23 @@ class FolderBar(Gtk.ScrolledWindow):
         for child in self._box.get_children():
             self._box.remove(child)
 
+        # Virtual "Today" button — always first, visually separated
+        today_count = task_counts.get(TODAY_FOLDER, 0)
+        today_btn = Gtk.Button(label=f"{TODAY_FOLDER} ({today_count})")
+        today_btn.get_style_context().add_class("folder-btn")
+        today_btn.get_style_context().add_class("folder-today")
+        if current_folder == TODAY_FOLDER:
+            today_btn.get_style_context().add_class("folder-active")
+        today_btn.set_relief(Gtk.ReliefStyle.NONE)
+        today_btn.connect("clicked", lambda b: self._on_select(TODAY_FOLDER))
+        today_btn.connect("button-press-event", self._on_right_click, TODAY_FOLDER)
+        self._box.pack_start(today_btn, False, False, 0)
+
+        sep = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        sep.set_margin_start(4)
+        sep.set_margin_end(4)
+        self._box.pack_start(sep, False, False, 0)
+
         for fname in folders:
             count = task_counts.get(fname, 0)
             btn = Gtk.Button(label=f"{fname} ({count})")
@@ -48,6 +65,9 @@ class FolderBar(Gtk.ScrolledWindow):
     def _on_right_click(self, widget, event, folder_name):
         if event.button != 3:
             return False
+        # TODAY_FOLDER is a virtual folder \u2014 no rename or delete allowed
+        if folder_name == TODAY_FOLDER:
+            return True
         menu = Gtk.Menu()
         rename_item = Gtk.MenuItem(label="\u270f Renombrar")
         rename_item.connect("activate", lambda _: self._show_rename_entry(folder_name))
