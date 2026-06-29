@@ -50,7 +50,8 @@ for f in todo_widget/components/__init__.py todo_widget/components/header.py \
          todo_widget/components/task_entry.py todo_widget/components/task_list.py \
          todo_widget/components/folder_bar.py \
          todo_widget/components/notification_settings.py \
-         todo_widget/components/task_reminder_popover.py; do
+         todo_widget/components/task_reminder_popover.py \
+         todo_widget/components/notes_panel.py; do
     echo "  Codificando $f..."
     encode_file "$f" "$DIST_DIR/$f"
 done

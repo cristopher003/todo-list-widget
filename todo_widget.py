@@ -74,6 +74,9 @@ THEMES = {
         "btn_hover": "rgba(255,255,255,0.18)",
         "row_hover": "rgba(255,255,255,0.05)",
         "close_hover": "#ff5555",
+        "menu_bg": "#282a36",
+        "menu_text": "#f8f8f2",
+        "menu_hover": "#44475a",
     },
     "nord": {
         "name": "Nord",
@@ -99,6 +102,9 @@ THEMES = {
         "btn_hover": "rgba(216,222,233,0.15)",
         "row_hover": "rgba(216,222,233,0.04)",
         "close_hover": "#bf616a",
+        "menu_bg": "#3b4252",
+        "menu_text": "#d8dee9",
+        "menu_hover": "#4c566a",
     },
     "monokai": {
         "name": "Monokai",
@@ -312,6 +318,17 @@ row:hover {{ background-color: {t['row_hover']}; }}
 scrolledwindow {{ background-color: transparent; }}
 .theme-item {{ padding: 4px 12px; }}
 .theme-active {{ font-weight: bold; }}
+menu {{
+    background-color: {t['entry_bg']};
+    color: {t['text']};
+    border: 1px solid {t['entry_border']};
+}}
+menuitem {{
+    color: {t['text']};
+}}
+menuitem:hover {{
+    background-color: {t['btn_hover']};
+}}
 """.encode()
 
 
@@ -350,7 +367,8 @@ def load_tasks():
                 t.setdefault("created", datetime.now().isoformat())
                 t.setdefault("completed_at", None)
                 t.setdefault("folder", DEFAULT_FOLDER)
-            return tasks
+                t.setdefault("notes", "")
+        return tasks
     except (json.JSONDecodeError, IOError):
         return []
 
@@ -1020,6 +1038,7 @@ class TodoWidget(Gtk.Window):
             "created": datetime.now().isoformat(),
             "completed_at": None,
             "folder": self.current_folder,
+            "notes": "",
         })
         save_tasks(self.tasks)
         entry.set_text("")
@@ -1100,6 +1119,12 @@ class TodoWidget(Gtk.Window):
             item.connect("activate", handler, index)
             menu.append(item)
         menu.append(Gtk.SeparatorMenuItem())
+        
+        # Notes option
+        notes_item = Gtk.MenuItem(label="Notas...")
+        notes_item.connect("activate", self._edit_notes, index)
+        menu.append(notes_item)
+        menu.append(Gtk.SeparatorMenuItem())
         del_item = Gtk.MenuItem(label="\U0001f5d1 Eliminar")
         del_item.connect("activate", self._delete_task, index)
         menu.append(del_item)
@@ -1167,14 +1192,45 @@ class TodoWidget(Gtk.Window):
             save_tasks(self.tasks)
             self._rebuild_task_list()
 
-    def _delete_task(self, item, index):
-        if index < len(self.tasks):
-            del self.tasks[index]
-            save_tasks(self.tasks)
-            self._rebuild_task_list()
-            self._rebuild_folder_tabs()
+    def _edit_notes(self, item, index):
+         """Edit notes for a task via a simple dialog."""
+         if index >= len(self.tasks):
+             return
 
-    # --- Filters ---
+         task = self.tasks[index]
+         current_notes = task.get("notes", "")
+
+         dialog = Gtk.Dialog(
+             title=f"Notas: {task['text'][:30]}{'...' if len(task['text']) > 30 else ''}",
+             transient_for=self,
+             flags=0,
+         )
+         dialog.add_buttons(
+             Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+             Gtk.STOCK_SAVE, Gtk.ResponseType.OK,
+         )
+         dialog.set_default_size(400, 300)
+
+         textview = Gtk.TextView()
+         textview.set_wrap_mode(Gtk.WrapMode.WORD)
+         textbuffer = textview.get_buffer()
+         textbuffer.set_text(current_notes, -1)
+
+         box = dialog.get_content_area()
+         box.add(Gtk.Label(label="Notas adicionales (opcional):"))
+         box.add(textview)
+         box.show_all()
+
+         respuesta = dialog.run()
+         if respuesta == Gtk.ResponseType.OK:
+             start, end = textbuffer.get_bounds()
+             new_notes = textbuffer.get_text(start, end, False).strip()
+             task["notes"] = new_notes
+             save_tasks(self.tasks)
+
+         dialog.destroy()
+
+     # --- Filters ---
 
     def on_filter(self, btn, filter_id):
         self.filter_priority = filter_id
