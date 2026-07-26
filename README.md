@@ -1,177 +1,311 @@
-# TODO Widget
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3" />
+  <img src="https://img.shields.io/badge/GTK-3-7C3AED?style=for-the-badge&logo=gnome&logoColor=white" alt="GTK 3" />
+  <img src="https://img.shields.io/badge/Linux-Desktop-FCC624?style=for-the-badge&logo=linux&logoColor=black" alt="Linux" />
+  <img src="https://img.shields.io/badge/Local--first-JSON-0A7EA4?style=for-the-badge" alt="Local first" />
+</p>
 
-Widget de escritorio para Linux que muestra una lista de tareas siempre visible en la pantalla, orientado a productividad.
+<h1 align="center">TODO Widget</h1>
 
-## Requisitos
+<p align="center">
+  <strong>Tu lista de tareas, siempre visible en el escritorio.</strong><br/>
+  Un widget nativo para Linux pensado para enfocarte, no para distraerte.
+</p>
 
-- Python 3
-- GTK 3 (`python3-gi`, `gir1.2-gtk-3.0`)
-- AyatanaAppIndicator3 (`gir1.2-ayatanaappindicator3-0.1`)
+<p align="center">
+  <a href="#-vista-previa"><strong>Vista previa</strong></a> ·
+  <a href="#-inicio-rápido"><strong>Inicio rápido</strong></a> ·
+  <a href="#-funcionalidades"><strong>Funcionalidades</strong></a> ·
+  <a href="#-atajos-de-teclado"><strong>Atajos</strong></a> ·
+  <a href="#-instalación"><strong>Instalación</strong></a>
+</p>
 
-En Ubuntu/Debian:
+---
 
-```bash
-sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
-```
+## Vista previa
 
-## Iniciar
+<p align="center">
+  <img src="docs/assets/todo-widget-flotante.png" alt="TODO Widget flotante sobre el escritorio Linux" width="720" />
+</p>
 
-```bash
-python3 todo_widget.py
-```
+<p align="center">
+  <img src="docs/assets/todo-widget-tasks.png" alt="TODO Widget — lista de tareas, carpetas, prioridades y Pomodoro" width="360" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/todo-widget-notes.png" alt="TODO Widget — panel de notas con búsqueda" width="360" />
+</p>
+
+<p align="center">
+  <sub>Siempre encima · Carpetas y prioridades · Pomodoro · Bloc de notas</sub>
+</p>
+
+---
+
+## ¿Por qué existe?
+
+La mayoría de apps de tareas viven en el navegador o en una ventana más.  
+**TODO Widget** se queda en tu escritorio: encima de todo, ligero, con Pomodoro, recordatorios y temas — sin cuenta, sin nube, sin ruido.
+
+Ideal si trabajas en Linux y quieres un *second brain* mínimo, local y siempre a la vista.
+
+---
+
+## Destacados
+
+| | | |
+|:---:|:---:|:---:|
+| **Siempre visible** | **Pomodoro** | **Vista Hoy** |
+| Ventana flotante, encima de las apps | 25 / 5 / 15 con notificaciones | Filtra lo que vence hoy (`Ctrl+T`) |
+| **Prioridades** | **Carpetas** | **Notas** |
+| Alta · Media · Baja · Ninguna | Organiza por proyecto o contexto | Notas por tarea + bloc global |
+| **Recordatorios** | **Búsqueda** | **7 temas** |
+| Alertas del sistema y sonido | `Ctrl+F` en tareas y notas | Dracula, Nord, Catppuccin… |
+
+---
 
 ## Funcionalidades
 
 ### Tareas
 
-| Accion | Como |
+| Acción | Cómo |
 |---|---|
-| **Agregar tarea** | Escribe en el campo y presiona `Enter` |
-| **Completar tarea** | Click en el checkbox |
-| **Editar tarea** | Doble click en el texto o click derecho > Editar |
-| **Eliminar tarea** | Click derecho > Eliminar |
-| **Limpiar completadas** | Boton "Limpiar completadas" |
-| **Notas de tarea** | Click derecho > Notas... (agregar o editar notas adicionales) |
+| Agregar | Escribe y presiona `Enter` |
+| Completar | Checkbox o `Espacio` |
+| Editar | Doble click o click derecho → Editar |
+| Eliminar | Click derecho → Eliminar, o `Supr` |
+| Notas de tarea | Click derecho → Notas… |
+| Recordatorio | Click derecho → Recordatorio |
+| Limpiar completadas | Botón en la barra |
 
-### Carpetas
+### Carpetas y vista Hoy
 
-Organiza tus tareas en carpetas:
+- **+ Carpeta** para crear · click para seleccionar · doble click para renombrar  
+- Click derecho para eliminar (excepto *General*)  
+- Carpeta **Hoy**: tareas con vencimiento de hoy  
+- Atajo: `Ctrl+T`
 
-- Click en **+ Carpeta** para crear una nueva
-- Click en el nombre de la carpeta para seleccionarla
-- Doble click en el nombre para renombrar
-- Click derecho en la carpeta para eliminarla
-- La carpeta "General" no se puede eliminar
+### Prioridades y filtros
 
-### Prioridades
+Al agregar una tarea, elige el color a la izquierda del campo:
 
-Al agregar una tarea, selecciona la prioridad con el selector de color a la izquierda del campo de texto:
+| Color | Prioridad |
+|---|---|
+| Rojo | Alta |
+| Naranja | Media |
+| Verde | Baja |
+| Gris | Sin prioridad |
 
-- **Rojo** - Alta
-- **Naranja** - Media
-- **Verde** - Baja
-- **Gris** - Sin prioridad
-
-Las tareas se ordenan automaticamente por prioridad (alta primero).
-Tambien puedes cambiar la prioridad con click derecho > Prioridad.
-
-### Filtros
-
-Usa los botones de filtro (Todas / Alta / Media / Baja) para ver solo tareas de cierta prioridad.
+Las tareas se ordenan solas (alta primero). Filtra con **Todas / Alta / Media / Baja**.
 
 ### Fechas de vencimiento
 
-Al agregar una tarea, escribe la fecha en el campo "Fecha:". Formatos aceptados:
+En el campo *Fecha:* acepta:
 
 - `hoy` / `mañana`
-- Dia de la semana: `lunes`, `martes`, etc.
+- Día de la semana: `lunes`, `martes`…
 - Fecha: `dd/mm` o `dd/mm/yyyy`
 
-Las tareas vencidas se muestran en rojo. Tambien puedes asignar fecha con click derecho.
+Las vencidas se marcan en rojo. También puedes asignar fecha desde el menú contextual.
 
-### Pomodoro
+### Pomodoro integrado
 
-Timer integrado con la tecnica Pomodoro:
+```
+▶ Trabajo 25 min  →  ■ Descanso 5 min  →  cada 4 ciclos: descanso largo 15 min
+```
 
-- **25 min** de trabajo enfocado
-- **5 min** de descanso (15 min cada 4 ciclos)
-- Click en ▶ para iniciar, ■ para detener
-- Notificaciones del sistema al terminar cada ciclo
+Notificaciones del sistema al cerrar cada ciclo. También desde la bandeja: *Iniciar Pomodoro*.
 
-### Barra de progreso
+### Notas
 
-Muestra el porcentaje de tareas completadas y estadisticas:
-- Total completadas
-- Completadas hoy
-- Tareas vencidas
+- **Por tarea**: contexto extra sin ensuciar el título  
+- **Bloc de notas**: panel lateral (`Ctrl+Shift+N`) con búsqueda propia  
 
-### Temas de color
+### Temas
 
-Click en el boton 🎨 en el encabezado para cambiar el tema. Temas disponibles:
+Cambia con el botón de tema en el encabezado. Se guarda solo.
 
-| Tema | Descripcion |
+| Tema | Estilo |
 |---|---|
-| **Dracula** | Oscuro con acentos purpura (por defecto) |
-| **Nord** | Tonos azules frios |
-| **Monokai** | Oscuro con acentos calidos |
-| **Gruvbox** | Retro con tonos tierra |
-| **Solarized** | Oscuro con base azul |
-| **Catppuccin** | Pasteles suaves oscuros |
-| **Light** | Tema claro |
-
-El tema seleccionado se guarda automaticamente.
-
-### Redimensionar
-
-Arrastra desde la esquina inferior derecha (◢) para cambiar el tamaño del widget.
-
-### Mover el widget
-
-Arrastra desde el encabezado "TODO" para moverlo. La posicion se guarda automaticamente.
+| **Dracula** | Oscuro con acentos púrpura *(default)* |
+| **Nord** | Azules fríos |
+| **Monokai** | Oscuro cálido |
+| **Gruvbox** | Retro / tierra |
+| **Solarized** | Oscuro azul |
+| **Catppuccin** | Pasteles suaves |
+| **Light** | Claro |
 
 ### Bandeja del sistema
 
-Click derecho en el icono de la bandeja:
+Click derecho en el icono:
 
-- **Mostrar / Ocultar** - alterna visibilidad
-- **Agregar tarea...** - muestra el widget y enfoca el campo de texto
-- **Iniciar Pomodoro** - inicia un ciclo de trabajo
-- **Salir** - cierra la aplicacion
+- Mostrar / Ocultar  
+- Agregar tarea…  
+- Iniciar Pomodoro  
+- Salir  
 
-## Distribuir a otro equipo
+### UX de escritorio
 
-### Opcion 1: Script instalador (recomendado)
+- Arrastra desde el encabezado **TODO** para mover  
+- Redimensiona desde la esquina inferior derecha  
+- Posición y tamaño se persisten  
+- Barra de progreso: % completado, hechas hoy, vencidas  
 
-Copia toda la carpeta del proyecto y ejecuta:
+---
+
+## Atajos de teclado
+
+| Atajo | Acción |
+|---|---|
+| `Ctrl+F` | Buscar tareas |
+| `Ctrl+T` | Vista Hoy |
+| `Ctrl+Shift+N` | Panel de notas |
+| `Alt+N` | Enfocar campo de nueva tarea |
+| `Espacio` | Completar / descompletar selección |
+| `Supr` | Eliminar tarea seleccionada |
+
+---
+
+## Inicio rápido
+
+### Requisitos
+
+- Python 3  
+- GTK 3 (`python3-gi`, `gir1.2-gtk-3.0`)  
+- AyatanaAppIndicator3 (`gir1.2-ayatanaappindicator3-0.1`)  
+
+```bash
+# Ubuntu / Debian
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
+```
+
+### Ejecutar
+
+```bash
+python3 todo_widget.py
+# o
+python3 -m todo_widget
+```
+
+---
+
+## Instalación
+
+### Sin clonar el repo *(recomendado)*
+
+Un solo comando (descarga el `.deb` del Release, o el código en tarball si aún no hay Release):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cristopher003/todo-list-widget/master/install-remote.sh | bash
+```
+
+Luego:
+
+```bash
+todo-widget
+```
+
+Desinstalar:
+
+```bash
+sudo apt remove todo-widget
+```
+
+### Paquete `.deb` (Ubuntu / Debian)
+
+Si ya tienes el archivo:
+
+```bash
+sudo apt install ./todo-widget_1.0.0_all.deb
+```
+
+Para generarlo desde el código:
+
+```bash
+./build-deb.sh          # → dist/todo-widget_1.0.0_all.deb
+./test-deb.sh           # valida el paquete (sin sudo)
+sudo apt install ./dist/todo-widget_1.0.0_all.deb
+```
+
+Publicar en GitHub Releases el `.deb` hace que `install-remote.sh` lo instale solo.
+
+### Desde el código (clon o carpeta)
 
 ```bash
 chmod +x install.sh
 ./install.sh
 ```
 
-Esto instala las dependencias, copia el widget y crea un acceso directo en el menu de aplicaciones.
-
-### Opcion 2: Ejecutable con PyInstaller
-
-Genera un binario standalone:
-
-```bash
-pip3 install pyinstaller
-chmod +x build.sh
-./build.sh
-```
-
-El ejecutable se genera en `dist/todo-widget`. Tu compañero aun necesita las librerias GTK del sistema:
-
-```bash
-sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
-```
-
-> **Nota:** PyInstaller empaqueta Python pero no las librerias nativas de GTK, por lo que siempre se necesitan los paquetes del sistema.
-
-### Opcion 3: Copiar directo
-
-Si tu compañero ya tiene Python 3 y las dependencias GTK instaladas, solo necesita el archivo `todo_widget.py`:
+O solo ejecutar:
 
 ```bash
 python3 todo_widget.py
+# o
+python3 -m todo_widget
 ```
 
-## Inicio automatico
+### Inicio automático
 
 ```bash
+# Con paquete .deb instalado:
+mkdir -p ~/.config/autostart
+cp /usr/share/applications/todo-widget.desktop ~/.config/autostart/
+
+# Desde el repo:
 ln -s "$(pwd)/todo-widget.desktop" ~/.config/autostart/todo-widget.desktop
 ```
 
-Para desactivar:
+Quitar:
 
 ```bash
 rm ~/.config/autostart/todo-widget.desktop
 ```
 
-## Archivos de datos
+---
 
-Los datos se guardan en `~/.local/share/todo-widget/`:
+## Datos locales
 
-- `tasks.json` - lista de tareas con prioridades, fechas y estado
-- `config.json` - posicion, tamaño, tema y carpetas del widget
+Todo vive en tu máquina, en `~/.local/share/todo-widget/`:
+
+| Archivo | Contenido |
+|---|---|
+| `tasks.json` | Tareas, prioridades, fechas, notas, recordatorios |
+| `config.json` | Posición, tamaño, tema, carpetas |
+| `notes.json` | Bloc de notas global |
+
+Sin cuenta. Sin sync forzada. Tus datos, tu disco.
+
+---
+
+## Stack
+
+```
+Python 3  ·  GTK 3 (PyGObject)  ·  Ayatana AppIndicator  ·  JSON local
+```
+
+Arquitectura modular en `todo_widget/`:
+
+```
+todo_widget/
+├── window.py              # Orquestación de la UI
+├── models.py              # Task / Note
+├── persistence.py         # Stores JSON
+├── pomodoro.py            # Timer
+├── notification_scheduler.py
+├── themes.py
+└── components/            # Header, listas, carpetas, notas…
+```
+
+---
+
+## Tests
+
+```bash
+python3 -m pytest tests/
+./test-deb.sh            # valida el .deb (estructura + imports)
+```
+
+---
+
+<p align="center">
+  Hecho para Linux · Enfoque local · Productividad sin fricción<br/>
+  <sub>Si te sirve, deja una ⭐ — ayuda a que más gente lo encuentre.</sub>
+</p>
