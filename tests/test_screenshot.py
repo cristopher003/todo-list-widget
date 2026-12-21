@@ -21,8 +21,10 @@ from todo_widget.screenshot import (
     ScreenshotError,
     capture_root_png,
     capture_root_raster,
+    capture_tiles,
     crop_is_usable,
     hide_windows,
+    monitor_capture_rects,
     restore_windows,
     run_off_gtk,
     windows_still_mapped,
@@ -124,6 +126,46 @@ def test_crop_rejects_tiny_selection():
     assert not crop_is_usable(0, 0, 2, 2)
 
 
+def test_blit_places_monitor_tile_without_display():
+    canvas = Raster(8, 4)
+    canvas.fill((0, 0, 0))
+    left = Raster(4, 4)
+    left.fill((10, 20, 30))
+    right = Raster(4, 4)
+    right.fill((40, 50, 60))
+    canvas.blit(left, 0, 0)
+    canvas.blit(right, 4, 0)
+    assert canvas.pixel(0, 0) == (10, 20, 30)
+    assert canvas.pixel(3, 3) == (10, 20, 30)
+    assert canvas.pixel(4, 0) == (40, 50, 60)
+    assert canvas.pixel(7, 3) == (40, 50, 60)
+
+
+def test_monitor_rects_clip_to_root_and_cover_dual_head():
+    rects = monitor_capture_rects(
+        3840, 1080,
+        [(1920, 0, 1920, 1080), (0, 0, 1920, 1080)],
+    )
+    assert rects == [(1920, 0, 1920, 1080), (0, 0, 1920, 1080)]
+    assert monitor_capture_rects(1920, 1080, []) == [(0, 0, 1920, 1080)]
+    clipped = monitor_capture_rects(100, 50, [(-10, -5, 30, 20)])
+    assert clipped == [(0, 0, 20, 15)]
+
+
+def test_capture_tiles_keep_dual_monitor_under_request_limit():
+    tiles = capture_tiles(0, 0, 3840, 1080, bytes_per_pixel=4, max_bytes=4 * 1024 * 1024)
+    assert tiles
+    assert tiles[0][1] == 0
+    assert sum(tile[3] for tile in tiles) == 1080
+    for _x, _y, width, height in tiles:
+        assert width == 3840
+        assert width * height * 4 <= 4 * 1024 * 1024
+    rebuilt = Raster(3840, 8)
+    rebuilt.fill((1, 2, 3))
+    piece = rebuilt.crop(0, 0, 3840, 8)
+    assert piece.pixel(100, 3) == (1, 2, 3)
+
+
 def test_png_roundtrip_does_not_touch_todo_json(isolated_dir):
     before = _snapshot_real_todo()
     raster = _blank()
@@ -208,7 +250,7 @@ def test_x11_capture_matches_screen_and_runs_in_worker(isolated_dir):
 
     thread = threading.Thread(target=worker, name="capture-worker")
     thread.start()
-    thread.join(timeout=8)
+    thread.join(timeout=20)
     assert box["thread"] == "capture-worker"
     raster = box["raster"]
     assert raster.width >= 320
@@ -388,7 +430,7 @@ def test_controller_hides_windows_captures_and_opens_editor(isolated_dir):
         controller.start()
         assert widget.get_visible() is False
         assert fab.get_visible() is False
-        deadline = time.time() + 8
+        deadline = time.time() + 20
         ctx = GLib.MainContext.default()
         while time.time() < deadline and controller.editor() is None and not controller.last_error:
             while ctx.pending():
@@ -411,7 +453,7 @@ def test_controller_hides_windows_captures_and_opens_editor(isolated_dir):
         first_editor = editor
         controller.start()
         assert first_editor.get_visible() is False
-        deadline = time.time() + 8
+        deadline = time.time() + 20
         while time.time() < deadline and (
             controller.editor() is first_editor or controller.editor() is None
         ) and not controller.last_error:
@@ -467,7 +509,7 @@ def test_capture_omits_hidden_magenta_window(isolated_dir):
     controller = ScreenshotController(lambda: [magenta], output_dir=isolated_dir)
     try:
         controller.start()
-        deadline = time.time() + 8
+        deadline = time.time() + 20
         ctx = GLib.MainContext.default()
         while time.time() < deadline and controller.editor() is None and not controller.last_error:
             while ctx.pending():

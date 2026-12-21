@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import os
 import threading
+import time
 from datetime import datetime
 from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
@@ -29,6 +30,11 @@ MIN_CROP = 8
 
 ZPixmap = 2
 AllPlanes = ctypes.c_ulong(-1).value
+# Stay well below the X11 maximum request/reply size. A 3840×1080 ZPixmap
+# is ~16.5 MiB; this session's extended limit is ~16.7 MiB.
+MAX_CAPTURE_TILE_BYTES = 4 * 1024 * 1024
+CAPTURE_RETRIES = 3
+CaptureRect = Tuple[int, int, int, int]
 
 
 class ScreenshotError(Exception):
@@ -138,6 +144,30 @@ class Raster:
             dst = row * dst_stride
             out.pixels[dst:dst + dst_stride] = self.pixels[src:src + dst_stride]
         return out
+
+    def blit(self, src: "Raster", dx: int, dy: int) -> None:
+        """Copy src into this raster with top-left at (dx, dy). Clips to bounds."""
+        dx = int(dx)
+        dy = int(dy)
+        src_x = 0
+        src_y = 0
+        if dx < 0:
+            src_x = -dx
+            dx = 0
+        if dy < 0:
+            src_y = -dy
+            dy = 0
+        width = min(src.width - src_x, self.width - dx)
+        height = min(src.height - src_y, self.height - dy)
+        if width < 1 or height < 1:
+            return
+        src_stride = src.width * 3
+        dst_stride = self.width * 3
+        row_bytes = width * 3
+        for row in range(height):
+            src_i = ((src_y + row) * src_stride) + (src_x * 3)
+            dst_i = ((dy + row) * dst_stride) + (dx * 3)
+            self.pixels[dst_i:dst_i + row_bytes] = src.pixels[src_i:src_i + row_bytes]
 
     def draw_rectangle(
         self,
@@ -364,6 +394,46 @@ def _scale_channel(value: int, bits: int) -> int:
     return int(round(value * 255 / max_in)) if max_in else 0
 
 
+def monitor_capture_rects(
+    root_w: int, root_h: int, monitors: Sequence[CaptureRect],
+) -> List[CaptureRect]:
+    """Clip monitor rectangles to the root. Fall back to the whole root."""
+    clipped: List[CaptureRect] = []
+    for x, y, width, height in monitors:
+        left = max(0, int(x))
+        top = max(0, int(y))
+        right = min(int(root_w), int(x) + int(width))
+        bottom = min(int(root_h), int(y) + int(height))
+        if right - left >= 1 and bottom - top >= 1:
+            clipped.append((left, top, right - left, bottom - top))
+    if clipped:
+        return clipped
+    if root_w >= 1 and root_h >= 1:
+        return [(0, 0, int(root_w), int(root_h))]
+    return []
+
+
+def capture_tiles(
+    x: int, y: int, width: int, height: int,
+    bytes_per_pixel: int = 4,
+    max_bytes: int = MAX_CAPTURE_TILE_BYTES,
+) -> List[CaptureRect]:
+    """Split a rectangle into horizontal strips under max_bytes."""
+    width = int(width)
+    height = int(height)
+    if width < 1 or height < 1:
+        return []
+    row_bytes = max(1, width * max(1, int(bytes_per_pixel)))
+    tile_h = max(1, min(height, int(max_bytes) // row_bytes))
+    tiles: List[CaptureRect] = []
+    offset = 0
+    while offset < height:
+        strip_h = min(tile_h, height - offset)
+        tiles.append((int(x), int(y) + offset, width, strip_h))
+        offset += strip_h
+    return tiles
+
+
 def capture_root_raster() -> Raster:
     """Read the X11 root window. Safe to call from a worker thread."""
     display_name = os.environ.get("DISPLAY")
@@ -376,25 +446,131 @@ def capture_root_raster() -> Raster:
     if not display:
         raise ScreenshotError("No se pudo abrir la pantalla X11.")
 
-    image_ptr = None
     try:
-        root = x11.XDefaultRootWindow(display)
-        width = int(x11.XDisplayWidth(display, x11.XDefaultScreen(display)))
-        height = int(x11.XDisplayHeight(display, x11.XDefaultScreen(display)))
-        if width < 1 or height < 1:
-            raise ScreenshotError("La pantalla X11 no tiene tamaño.")
-        image_ptr = x11.XGetImage(display, root, 0, 0, width, height, AllPlanes, ZPixmap)
-        if not image_ptr:
-            raise ScreenshotError("XGetImage no devolvió la captura.")
-        image = ctypes.cast(image_ptr, ctypes.POINTER(_XImage)).contents
-        return _ximage_to_raster(image)
+        last_error = "XGetImage no devolvió la captura."
+        for attempt in range(CAPTURE_RETRIES):
+            try:
+                return _capture_root_once(x11, display)
+            except ScreenshotError as exc:
+                last_error = str(exc)
+                if attempt + 1 >= CAPTURE_RETRIES:
+                    break
+                time.sleep(0.08)
+                x11.XSync(display, 0)
+        raise ScreenshotError(last_error)
     finally:
-        if image_ptr:
-            image = ctypes.cast(image_ptr, ctypes.POINTER(_XImage)).contents
-            if image.data:
-                x11.XFree(image.data)
-            x11.XFree(image_ptr)
         x11.XCloseDisplay(display)
+
+
+def _capture_root_once(x11, display) -> Raster:
+    root = x11.XDefaultRootWindow(display)
+    width, height = _root_geometry(x11, display, root)
+    if width < 1 or height < 1:
+        raise ScreenshotError("La pantalla X11 no tiene tamaño.")
+    monitors = _xinerama_rects(x11, display)
+    rects = monitor_capture_rects(width, height, monitors)
+    raster = Raster(width, height)
+    covered = 0
+    for rect in rects:
+        tile = _capture_rect_raster(x11, display, root, rect)
+        raster.blit(tile, rect[0], rect[1])
+        covered += rect[2] * rect[3]
+    if covered < 1:
+        raise ScreenshotError("XGetImage no devolvió la captura.")
+    return raster
+
+
+def _root_geometry(x11, display, root) -> Tuple[int, int]:
+    root_return = ctypes.c_ulong()
+    x = ctypes.c_int()
+    y = ctypes.c_int()
+    width = ctypes.c_uint()
+    height = ctypes.c_uint()
+    border = ctypes.c_uint()
+    depth = ctypes.c_uint()
+    ok = x11.XGetGeometry(
+        display, root,
+        ctypes.byref(root_return),
+        ctypes.byref(x), ctypes.byref(y),
+        ctypes.byref(width), ctypes.byref(height),
+        ctypes.byref(border), ctypes.byref(depth),
+    )
+    if ok and int(width.value) >= 1 and int(height.value) >= 1:
+        return int(width.value), int(height.value)
+    screen = x11.XDefaultScreen(display)
+    return int(x11.XDisplayWidth(display, screen)), int(x11.XDisplayHeight(display, screen))
+
+
+class _XineramaScreenInfo(ctypes.Structure):
+    _fields_ = [
+        ("screen_number", ctypes.c_int),
+        ("x_org", ctypes.c_short),
+        ("y_org", ctypes.c_short),
+        ("width", ctypes.c_short),
+        ("height", ctypes.c_short),
+    ]
+
+
+def _xinerama_rects(x11, display) -> List[CaptureRect]:
+    try:
+        xinerama = ctypes.cdll.LoadLibrary("libXinerama.so.1")
+    except OSError:
+        return []
+    xinerama.XineramaIsActive.restype = ctypes.c_int
+    xinerama.XineramaIsActive.argtypes = [ctypes.c_void_p]
+    xinerama.XineramaQueryScreens.restype = ctypes.POINTER(_XineramaScreenInfo)
+    xinerama.XineramaQueryScreens.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
+    if not xinerama.XineramaIsActive(display):
+        return []
+    count = ctypes.c_int()
+    screens = xinerama.XineramaQueryScreens(display, ctypes.byref(count))
+    rects: List[CaptureRect] = []
+    try:
+        for index in range(max(0, int(count.value))):
+            info = screens[index]
+            rects.append((int(info.x_org), int(info.y_org), int(info.width), int(info.height)))
+    finally:
+        if screens:
+            x11.XFree(screens)
+    return rects
+
+
+def _capture_rect_raster(x11, display, root, rect: CaptureRect) -> Raster:
+    x, y, width, height = rect
+    image_ptr = x11.XGetImage(display, root, x, y, width, height, AllPlanes, ZPixmap)
+    if image_ptr:
+        try:
+            image = ctypes.cast(image_ptr, ctypes.POINTER(_XImage)).contents
+            return _ximage_to_raster(image)
+        finally:
+            _free_ximage(x11, image_ptr)
+    tiles = capture_tiles(x, y, width, height)
+    if len(tiles) == 1 and tiles[0] == (x, y, width, height):
+        raise ScreenshotError(
+            f"XGetImage no devolvió la captura ({width}×{height}+{x}+{y})."
+        )
+    raster = Raster(width, height)
+    for tile_x, tile_y, tile_w, tile_h in tiles:
+        image_ptr = x11.XGetImage(
+            display, root, tile_x, tile_y, tile_w, tile_h, AllPlanes, ZPixmap,
+        )
+        if not image_ptr:
+            raise ScreenshotError(
+                f"XGetImage no devolvió la captura ({tile_w}×{tile_h}+{tile_x}+{tile_y})."
+            )
+        try:
+            image = ctypes.cast(image_ptr, ctypes.POINTER(_XImage)).contents
+            raster.blit(_ximage_to_raster(image), tile_x - x, tile_y - y)
+        finally:
+            _free_ximage(x11, image_ptr)
+    return raster
+
+
+def _free_ximage(x11, image_ptr) -> None:
+    image = ctypes.cast(image_ptr, ctypes.POINTER(_XImage)).contents
+    if image.data:
+        x11.XFree(image.data)
+    x11.XFree(image_ptr)
 
 
 def _ximage_to_raster(image: _XImage) -> Raster:
@@ -414,11 +590,29 @@ def _ximage_to_raster(image: _XImage) -> Raster:
     red_mask = int(image.red_mask)
     green_mask = int(image.green_mask)
     blue_mask = int(image.blue_mask)
+    bytes_per_pixel = max(1, (bpp + 7) // 8)
+    pixels = bytearray(width * height * 3)
+
+    if (
+        bpp == 32
+        and lsb
+        and red_mask == 0xFF0000
+        and green_mask == 0x00FF00
+        and blue_mask == 0x0000FF
+    ):
+        for y in range(height):
+            row = y * stride
+            dest = y * width * 3
+            for x in range(width):
+                offset = row + x * 4
+                i = dest + x * 3
+                pixels[i] = buf[offset + 2]
+                pixels[i + 1] = buf[offset + 1]
+                pixels[i + 2] = buf[offset]
+        return Raster(width, height, pixels)
+
     r_shift, g_shift, b_shift = _mask_shift(red_mask), _mask_shift(green_mask), _mask_shift(blue_mask)
     r_bits, g_bits, b_bits = _mask_bits(red_mask), _mask_bits(green_mask), _mask_bits(blue_mask)
-    bytes_per_pixel = max(1, (bpp + 7) // 8)
-
-    pixels = bytearray(width * height * 3)
     for y in range(height):
         row = y * stride
         dest = y * width * 3
@@ -439,9 +633,11 @@ def _ximage_to_raster(image: _XImage) -> Raster:
 def _bind_x11_capture(x11) -> None:
     Display = ctypes.c_void_p
     Window = ctypes.c_ulong
+    Drawable = ctypes.c_ulong
     x11.XOpenDisplay.restype = Display
     x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
     x11.XCloseDisplay.argtypes = [Display]
+    x11.XSync.argtypes = [Display, ctypes.c_int]
     x11.XDefaultRootWindow.restype = Window
     x11.XDefaultRootWindow.argtypes = [Display]
     x11.XDefaultScreen.restype = ctypes.c_int
@@ -450,6 +646,14 @@ def _bind_x11_capture(x11) -> None:
     x11.XDisplayWidth.argtypes = [Display, ctypes.c_int]
     x11.XDisplayHeight.restype = ctypes.c_int
     x11.XDisplayHeight.argtypes = [Display, ctypes.c_int]
+    x11.XGetGeometry.restype = ctypes.c_int
+    x11.XGetGeometry.argtypes = [
+        Display, Drawable,
+        ctypes.POINTER(ctypes.c_ulong),
+        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+        ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+    ]
     x11.XGetImage.restype = ctypes.c_void_p
     x11.XGetImage.argtypes = [
         Display, Window, ctypes.c_int, ctypes.c_int,
