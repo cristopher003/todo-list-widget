@@ -275,15 +275,15 @@ sudo apt remove todo-widget
 Si ya tienes el archivo:
 
 ```bash
-sudo apt install ./todo-widget_1.1.1_all.deb
+sudo apt install ./todo-widget_1.1.2_all.deb
 ```
 
 Para generarlo desde el código:
 
 ```bash
-./build-deb.sh          # → dist/todo-widget_1.1.1_all.deb
+./build-deb.sh          # → dist/todo-widget_1.1.2_all.deb
 ./test-deb.sh           # valida el paquete (sin sudo)
-sudo apt install ./dist/todo-widget_1.1.1_all.deb
+sudo apt install ./dist/todo-widget_1.1.2_all.deb
 ```
 
 Publicar en GitHub Releases el `.deb` hace que `install-remote.sh` lo instale solo.
