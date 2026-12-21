@@ -21,14 +21,19 @@ from todo_widget.screenshot import (
     ScreenshotError,
     capture_root_png,
     capture_root_raster,
+    capture_screen_raster,
     capture_tiles,
+    capture_wayland_raster,
     crop_is_usable,
     hide_windows,
     monitor_capture_rects,
     restore_windows,
     run_off_gtk,
+    session_is_wayland,
+    wayland_permission_notice,
     windows_still_mapped,
 )
+import todo_widget.screenshot as screenshot_mod
 
 
 REAL_TODO_FILES = (TASKS_FILE, NOTES_FILE, CONFIG_FILE)
@@ -551,3 +556,97 @@ def test_run_off_gtk_delivers_error():
         time.sleep(0.02)
     assert box["result"] is None
     assert isinstance(box["error"], ScreenshotError)
+
+
+def test_wayland_session_detects_xdg_and_wayland_display(monkeypatch):
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert session_is_wayland() is True
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert session_is_wayland() is True
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    assert session_is_wayland() is False
+
+
+def test_wayland_notice_asks_to_authorize_portal():
+    text = wayland_permission_notice().lower()
+    assert "portal" in text
+    assert "autorices" in text
+
+
+def test_x11_capture_screen_keeps_root_path(monkeypatch):
+    sentinel = _blank(12, 8, (1, 2, 3))
+    monkeypatch.setattr(screenshot_mod, "session_is_wayland", lambda: False)
+    monkeypatch.setattr(screenshot_mod, "capture_root_raster", lambda: sentinel)
+
+    def boom():
+        raise AssertionError("Wayland capture should not run on X11 success")
+
+    monkeypatch.setattr(screenshot_mod, "capture_wayland_raster", boom)
+    raster = capture_screen_raster()
+    assert raster.width == 12
+    assert raster.pixel(0, 0) == (1, 2, 3)
+
+
+def test_wayland_capture_screen_skips_xgetimage(monkeypatch):
+    sentinel = _blank(9, 7, (9, 8, 7))
+    monkeypatch.setattr(screenshot_mod, "session_is_wayland", lambda: True)
+
+    def boom():
+        raise AssertionError("XGetImage should not run on Wayland")
+
+    monkeypatch.setattr(screenshot_mod, "capture_root_raster", boom)
+    monkeypatch.setattr(screenshot_mod, "capture_wayland_raster", lambda: sentinel)
+    raster = capture_screen_raster()
+    assert raster.width == 9
+    assert raster.height == 7
+
+
+def test_xgetimage_badmatch_falls_back_to_desktop_capture(monkeypatch):
+    sentinel = _blank(6, 4, (4, 5, 6))
+    monkeypatch.setattr(screenshot_mod, "session_is_wayland", lambda: False)
+
+    def bad_match():
+        raise ScreenshotError("XGetImage falló con BadMatch en la raíz X11 (1920×1080+0+0).")
+
+    monkeypatch.setattr(screenshot_mod, "capture_root_raster", bad_match)
+    monkeypatch.setattr(screenshot_mod, "capture_wayland_raster", lambda: sentinel)
+    raster = capture_screen_raster()
+    assert raster.pixel(1, 1) == (4, 5, 6)
+
+
+def test_badmatch_error_is_not_only_x11_when_fallback_fails(monkeypatch):
+    monkeypatch.setattr(screenshot_mod, "session_is_wayland", lambda: False)
+
+    def bad_match():
+        raise ScreenshotError("XGetImage falló con BadMatch en la raíz X11.")
+
+    def portal_fail():
+        raise ScreenshotError("El portal de captura no respondió. " + wayland_permission_notice())
+
+    monkeypatch.setattr(screenshot_mod, "capture_root_raster", bad_match)
+    monkeypatch.setattr(screenshot_mod, "capture_wayland_raster", portal_fail)
+    try:
+        capture_screen_raster()
+        assert False, "expected ScreenshotError"
+    except ScreenshotError as exc:
+        text = str(exc)
+        assert "BadMatch" in text
+        assert "portal" in text.lower()
+        assert "autorices" in text.lower()
+
+
+def test_wayland_grabbers_try_portal_after_denied_shell(monkeypatch):
+    sentinel = _blank(5, 5, (10, 20, 30))
+    monkeypatch.setattr(screenshot_mod, "_capture_with_gnome_screenshot", lambda: None)
+
+    def denied():
+        raise ScreenshotError("org.gnome.Shell.Screenshot no está permitido: AccessDenied")
+
+    monkeypatch.setattr(screenshot_mod, "_capture_with_gnome_shell", denied)
+    monkeypatch.setattr(screenshot_mod, "_capture_with_portal", lambda: sentinel)
+    raster = capture_wayland_raster()
+    assert raster.width == 5
+    assert raster.pixel(0, 0) == (10, 20, 30)

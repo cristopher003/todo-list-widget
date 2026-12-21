@@ -1,6 +1,7 @@
 """Screen capture and raster edits for the screenshot tool.
 
-Capture of the X11 root window and PNG encode/decode run off the GTK thread.
+X11 reads the root window. Wayland/GNOME uses the desktop portal (and
+allowlisted helpers when present). PNG encode/decode run off the GTK thread.
 Callers deliver results with GLib.idle_add.
 """
 
@@ -8,15 +9,19 @@ from __future__ import annotations
 
 import ctypes
 import os
+import shutil
+import subprocess
 import threading
 import time
 from datetime import datetime
 from typing import Callable, Iterable, List, Optional, Sequence, Tuple
+from urllib.parse import unquote, urlparse
 
 import gi
 
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import GdkPixbuf, GLib
+gi.require_version("Gio", "2.0")
+from gi.repository import GdkPixbuf, Gio, GLib
 
 RGB = Tuple[int, int, int]
 Point = Tuple[int, int]
@@ -35,6 +40,24 @@ AllPlanes = ctypes.c_ulong(-1).value
 MAX_CAPTURE_TILE_BYTES = 4 * 1024 * 1024
 CAPTURE_RETRIES = 3
 CaptureRect = Tuple[int, int, int, int]
+
+X11_BAD_MATCH = 8
+X11_GET_IMAGE = 73
+PORTAL_CAPTURE_TIMEOUT_S = 90
+HELPER_CAPTURE_TIMEOUT_S = 20
+WAYLAND_PERMISSION_NOTICE = (
+    "En Wayland, GNOME puede pedir que autorices la captura de pantalla. "
+    "Si aparece el diálogo del portal, acéptalo."
+)
+
+_PORTAL_PARENT = ""
+_PORTAL_TIMEOUT_S = PORTAL_CAPTURE_TIMEOUT_S
+_X_ERROR_HANDLER = None
+_X_ERROR_PREV = None
+_X_ERROR_DISPLAY = None
+_X_ERROR_CODE = 0
+_X_ERROR_REQUEST = 0
+_X_ERROR_LOCK = threading.Lock()
 
 
 class ScreenshotError(Exception):
@@ -347,6 +370,23 @@ def _line_points(x0: int, y0: int, x1: int, y1: int) -> Iterable[Point]:
             y += sy
 
 
+class _XErrorEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("resourceid", ctypes.c_ulong),
+        ("serial", ctypes.c_ulong),
+        ("error_code", ctypes.c_ubyte),
+        ("request_code", ctypes.c_ubyte),
+        ("minor_code", ctypes.c_ubyte),
+    ]
+
+
+_XErrorHandler = ctypes.CFUNCTYPE(
+    ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(_XErrorEvent),
+)
+
+
 class _XImage(ctypes.Structure):
     _fields_ = [
         ("width", ctypes.c_int),
@@ -434,6 +474,75 @@ def capture_tiles(
     return tiles
 
 
+def session_is_wayland() -> bool:
+    """True when the compositor is Wayland, even if DISPLAY points at Xwayland."""
+    session = os.environ.get("XDG_SESSION_TYPE", "").strip().lower()
+    if session == "wayland":
+        return True
+    if os.environ.get("WAYLAND_DISPLAY"):
+        return True
+    return False
+
+
+def wayland_permission_notice() -> str:
+    return WAYLAND_PERMISSION_NOTICE
+
+
+def capture_needs_permission_notice() -> bool:
+    return session_is_wayland()
+
+
+def set_portal_parent_window(parent_window: str) -> None:
+    global _PORTAL_PARENT
+    _PORTAL_PARENT = parent_window or ""
+
+
+def set_portal_timeout(seconds: int) -> None:
+    global _PORTAL_TIMEOUT_S
+    _PORTAL_TIMEOUT_S = max(5, int(seconds))
+
+
+def capture_screen_raster() -> Raster:
+    """Capture the desktop. X11 keeps the root-window path; Wayland uses GNOME."""
+    if session_is_wayland():
+        return capture_wayland_raster()
+    try:
+        return capture_root_raster()
+    except ScreenshotError as x11_error:
+        try:
+            return capture_wayland_raster()
+        except ScreenshotError as desktop_error:
+            raise ScreenshotError(
+                f"{x11_error} Se intentó la captura de escritorio y también falló: "
+                f"{desktop_error}"
+            ) from desktop_error
+
+
+def capture_wayland_raster() -> Raster:
+    """Capture on GNOME/Wayland without wlr-screencopy or XGetImage."""
+    errors: List[str] = []
+    grabbers = (
+        _capture_with_gnome_screenshot,
+        _capture_with_gnome_shell,
+        _capture_with_portal,
+    )
+    for grabber in grabbers:
+        try:
+            raster = grabber()
+        except ScreenshotError as exc:
+            errors.append(str(exc))
+            continue
+        if raster is not None:
+            return raster
+    detail = " ".join(errors) if errors else "No hubo método de captura disponible."
+    raise ScreenshotError(
+        "No se pudo capturar en Wayland. "
+        + WAYLAND_PERMISSION_NOTICE
+        + " "
+        + detail
+    )
+
+
 def capture_root_raster() -> Raster:
     """Read the X11 root window. Safe to call from a worker thread."""
     display_name = os.environ.get("DISPLAY")
@@ -446,6 +555,7 @@ def capture_root_raster() -> Raster:
     if not display:
         raise ScreenshotError("No se pudo abrir la pantalla X11.")
 
+    _install_x_error_handler(x11, display)
     try:
         last_error = "XGetImage no devolvió la captura."
         for attempt in range(CAPTURE_RETRIES):
@@ -453,12 +563,13 @@ def capture_root_raster() -> Raster:
                 return _capture_root_once(x11, display)
             except ScreenshotError as exc:
                 last_error = str(exc)
-                if attempt + 1 >= CAPTURE_RETRIES:
+                if "BadMatch" in last_error or attempt + 1 >= CAPTURE_RETRIES:
                     break
                 time.sleep(0.08)
                 x11.XSync(display, 0)
         raise ScreenshotError(last_error)
     finally:
+        _restore_x_error_handler(x11)
         x11.XCloseDisplay(display)
 
 
@@ -544,6 +655,7 @@ def _capture_rect_raster(x11, display, root, rect: CaptureRect) -> Raster:
             return _ximage_to_raster(image)
         finally:
             _free_ximage(x11, image_ptr)
+    _raise_if_xgetimage_bad_match(x11, display, width, height, x, y)
     tiles = capture_tiles(x, y, width, height)
     if len(tiles) == 1 and tiles[0] == (x, y, width, height):
         raise ScreenshotError(
@@ -555,6 +667,7 @@ def _capture_rect_raster(x11, display, root, rect: CaptureRect) -> Raster:
             display, root, tile_x, tile_y, tile_w, tile_h, AllPlanes, ZPixmap,
         )
         if not image_ptr:
+            _raise_if_xgetimage_bad_match(x11, display, tile_w, tile_h, tile_x, tile_y)
             raise ScreenshotError(
                 f"XGetImage no devolvió la captura ({tile_w}×{tile_h}+{tile_x}+{tile_y})."
             )
@@ -564,6 +677,15 @@ def _capture_rect_raster(x11, display, root, rect: CaptureRect) -> Raster:
         finally:
             _free_ximage(x11, image_ptr)
     return raster
+
+
+def _raise_if_xgetimage_bad_match(x11, display, width, height, x, y) -> None:
+    x11.XSync(display, 0)
+    code, request = _last_x_error()
+    if code == X11_BAD_MATCH or (code and request == X11_GET_IMAGE):
+        raise ScreenshotError(
+            f"XGetImage falló con BadMatch en la raíz X11 ({width}×{height}+{x}+{y})."
+        )
 
 
 def _free_ximage(x11, image_ptr) -> None:
@@ -661,12 +783,280 @@ def _bind_x11_capture(x11) -> None:
     ]
     x11.XFree.restype = ctypes.c_int
     x11.XFree.argtypes = [ctypes.c_void_p]
+    x11.XSetErrorHandler.restype = ctypes.c_void_p
+    x11.XSetErrorHandler.argtypes = [_XErrorHandler]
 
 
 def capture_root_png(path: Optional[str] = None) -> str:
-    raster = capture_root_raster()
+    raster = capture_screen_raster()
     dest = path or default_capture_path()
     return raster.save_png(dest)
+
+
+def _x_error_callback(display, event_ptr):
+    global _X_ERROR_CODE, _X_ERROR_REQUEST
+    try:
+        event = event_ptr.contents
+        ours = _X_ERROR_DISPLAY
+        if ours and display and int(display) == int(ours):
+            with _X_ERROR_LOCK:
+                _X_ERROR_CODE = int(event.error_code)
+                _X_ERROR_REQUEST = int(event.request_code)
+            return 0
+    except Exception:
+        return 0
+    prev = _X_ERROR_PREV
+    if prev:
+        try:
+            prev_handler = _XErrorHandler(prev)
+            return int(prev_handler(display, event_ptr) or 0)
+        except Exception:
+            return 0
+    return 0
+
+
+def _install_x_error_handler(x11, display) -> None:
+    global _X_ERROR_HANDLER, _X_ERROR_PREV, _X_ERROR_DISPLAY
+    global _X_ERROR_CODE, _X_ERROR_REQUEST
+    with _X_ERROR_LOCK:
+        _X_ERROR_CODE = 0
+        _X_ERROR_REQUEST = 0
+        _X_ERROR_DISPLAY = display
+        if _X_ERROR_HANDLER is None:
+            _X_ERROR_HANDLER = _XErrorHandler(_x_error_callback)
+        _X_ERROR_PREV = x11.XSetErrorHandler(_X_ERROR_HANDLER)
+
+
+def _restore_x_error_handler(x11) -> None:
+    global _X_ERROR_PREV, _X_ERROR_DISPLAY
+    prev = _X_ERROR_PREV
+    _X_ERROR_DISPLAY = None
+    _X_ERROR_PREV = None
+    if prev:
+        try:
+            x11.XSetErrorHandler(_XErrorHandler(prev))
+        except Exception:
+            x11.XSetErrorHandler(None)
+    else:
+        x11.XSetErrorHandler(None)
+
+
+def _last_x_error() -> Tuple[int, int]:
+    with _X_ERROR_LOCK:
+        return int(_X_ERROR_CODE), int(_X_ERROR_REQUEST)
+
+
+def _capture_with_gnome_screenshot() -> Optional[Raster]:
+    binary = shutil.which("gnome-screenshot")
+    if not binary:
+        return None
+    dest = _temp_capture_path("gnome-screenshot")
+    try:
+        completed = subprocess.run(
+            [binary, "-f", dest],
+            capture_output=True,
+            timeout=HELPER_CAPTURE_TIMEOUT_S,
+            check=False,
+        )
+        if completed.returncode != 0 or not os.path.isfile(dest):
+            detail = (completed.stderr or completed.stdout or b"").decode("utf-8", "replace").strip()
+            raise ScreenshotError(
+                "gnome-screenshot no capturó la pantalla"
+                + (f": {detail}" if detail else ".")
+            )
+        return Raster.load_png(dest)
+    except subprocess.TimeoutExpired as exc:
+        raise ScreenshotError("gnome-screenshot tardó demasiado.") from exc
+    except OSError as exc:
+        raise ScreenshotError(f"No se pudo ejecutar gnome-screenshot: {exc}") from exc
+    finally:
+        _remove_quiet(dest)
+
+
+def _capture_with_gnome_shell() -> Optional[Raster]:
+    dest = _temp_capture_path("gnome-shell")
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        result = bus.call_sync(
+            "org.gnome.Shell.Screenshot",
+            "/org/gnome/Shell/Screenshot",
+            "org.gnome.Shell.Screenshot",
+            "Screenshot",
+            GLib.Variant("(bbs)", (False, False, dest)),
+            GLib.VariantType.new("(bs)"),
+            Gio.DBusCallFlags.NONE,
+            HELPER_CAPTURE_TIMEOUT_S * 1000,
+            None,
+        )
+        success, filename_used = result.unpack()
+        path = filename_used or dest
+        if not success or not os.path.isfile(path):
+            raise ScreenshotError("org.gnome.Shell.Screenshot no devolvió la captura.")
+        return Raster.load_png(path)
+    except ScreenshotError:
+        raise
+    except GLib.Error as exc:
+        message = exc.message if hasattr(exc, "message") else str(exc)
+        raise ScreenshotError(
+            f"org.gnome.Shell.Screenshot no está permitido: {message}"
+        ) from exc
+    finally:
+        _remove_quiet(dest)
+
+
+def _capture_with_portal() -> Raster:
+    uri = _portal_screenshot_uri(_PORTAL_PARENT, _PORTAL_TIMEOUT_S)
+    source = _path_from_uri(uri)
+    if not source or not os.path.isfile(source):
+        raise ScreenshotError("El portal de captura no devolvió un archivo PNG.")
+    raster = Raster.load_png(source)
+    folder = os.path.abspath(default_screenshot_dir())
+    source_abs = os.path.abspath(source)
+    if source_abs.startswith(folder + os.sep) or source_abs.startswith("/tmp/"):
+        _remove_quiet(source)
+    return raster
+
+
+def _portal_screenshot_uri(parent_window: str, timeout_s: int) -> str:
+    """Ask xdg-desktop-portal. D-Bus replies are handled on the GTK thread."""
+    done = threading.Event()
+    box = {"uri": None, "error": None, "subscription": None, "bus": None}
+
+    def start_request():
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            box["bus"] = bus
+            unique = bus.get_unique_name() or ""
+            sender = unique[1:].replace(".", "_") if unique.startswith(":") else unique.replace(".", "_")
+            token = "todo" + str(int(time.time() * 1000))
+            request_path = f"/org/freedesktop/portal/desktop/request/{sender}/{token}"
+
+            def on_response(_conn, _sender, _path, _iface, _signal, params):
+                try:
+                    response, results = params.unpack()
+                    if int(response) != 0:
+                        box["error"] = (
+                            "La captura del portal se canceló o no se autorizó. "
+                            + WAYLAND_PERMISSION_NOTICE
+                        )
+                    else:
+                        uri = ""
+                        if isinstance(results, dict):
+                            uri = results.get("uri") or ""
+                        if not uri:
+                            box["error"] = "El portal de captura no devolvió la imagen."
+                        else:
+                            box["uri"] = uri
+                except Exception as exc:  # noqa: BLE001
+                    box["error"] = f"Respuesta inválida del portal de captura: {exc}"
+                done.set()
+
+            box["subscription"] = bus.signal_subscribe(
+                "org.freedesktop.portal.Desktop",
+                "org.freedesktop.portal.Request",
+                "Response",
+                request_path,
+                None,
+                Gio.DBusSignalFlags.NONE,
+                on_response,
+            )
+            options = {
+                "handle_token": GLib.Variant("s", token),
+                "interactive": GLib.Variant("b", False),
+                "modal": GLib.Variant("b", True),
+            }
+            bus.call(
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Screenshot",
+                "Screenshot",
+                GLib.Variant("(sa{sv})", (parent_window or "", options)),
+                GLib.VariantType.new("(o)"),
+                Gio.DBusCallFlags.NONE,
+                15000,
+                None,
+                _portal_call_finished,
+                box,
+            )
+        except Exception as exc:  # noqa: BLE001
+            box["error"] = (
+                f"No se pudo pedir la captura al portal de escritorio: {exc}. "
+                + WAYLAND_PERMISSION_NOTICE
+            )
+            done.set()
+        return False
+
+    def _portal_call_finished(source, result, data):
+        try:
+            source.call_finish(result)
+        except Exception as exc:  # noqa: BLE001
+            if not done.is_set():
+                data["error"] = (
+                    f"No se pudo pedir la captura al portal de escritorio: {exc}. "
+                    + WAYLAND_PERMISSION_NOTICE
+                )
+                done.set()
+
+    if threading.current_thread() is threading.main_thread():
+        start_request()
+        deadline = time.time() + max(5, int(timeout_s))
+        ctx = GLib.MainContext.default()
+        while not done.is_set() and time.time() < deadline:
+            while ctx.pending():
+                ctx.iteration(False)
+            time.sleep(0.02)
+    else:
+        GLib.idle_add(start_request)
+        done.wait(max(5, int(timeout_s)))
+
+    bus = box.get("bus")
+    subscription = box.get("subscription")
+    if bus is not None and subscription is not None:
+        def cleanup():
+            try:
+                bus.signal_unsubscribe(subscription)
+            except Exception:
+                pass
+            return False
+        if threading.current_thread() is threading.main_thread():
+            cleanup()
+        else:
+            GLib.idle_add(cleanup)
+
+    if box["uri"]:
+        return str(box["uri"])
+    if not done.is_set():
+        raise ScreenshotError(
+            "El portal de captura no respondió. " + WAYLAND_PERMISSION_NOTICE
+        )
+    raise ScreenshotError(box["error"] or (
+        "El portal de captura no devolvió la imagen. " + WAYLAND_PERMISSION_NOTICE
+    ))
+
+
+def _path_from_uri(uri: str) -> str:
+    parsed = urlparse(uri)
+    if parsed.scheme and parsed.scheme != "file":
+        raise ScreenshotError("El portal devolvió una URI que no es un archivo local.")
+    if parsed.scheme == "file":
+        return unquote(parsed.path)
+    return uri
+
+
+def _temp_capture_path(prefix: str) -> str:
+    folder = default_screenshot_dir()
+    os.makedirs(folder, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    return os.path.join(folder, f".{prefix}-{stamp}.png")
+
+
+def _remove_quiet(path: Optional[str]) -> None:
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def hide_windows(windows: Sequence) -> List[Tuple[object, bool]]:

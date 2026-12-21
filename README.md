@@ -140,7 +140,7 @@ Se abre dentro del widget, agrandándolo como el bloc de notas. Indexa nombres y
 
 ### Captura de pantalla
 
-Herramienta aparte del widget de 300 px. En sesión X11 lee la pantalla completa, abre un editor y guarda PNG. Antes de disparar oculta el widget de tareas, el FAB y el editor anterior para que no salgan en la foto. Al terminar restaura el widget, trae el editor al frente y avisa si la captura quedó lista o si falló.
+Herramienta aparte del widget de 300 px. En sesión X11 lee la pantalla completa, abre un editor y guarda PNG. En Wayland/GNOME usa el portal de escritorio (`xdg-desktop-portal`); si GNOME pide autorización, el aviso lo indica y hay que aceptarla. Antes de disparar oculta el widget de tareas, el FAB y el editor anterior para que no salgan en la foto. Al terminar restaura el widget, trae el editor al frente y avisa si la captura quedó lista o si falló.
 
 | Acción | Cómo |
 |---|---|
@@ -354,7 +354,7 @@ todo_widget/
 ├── persistence.py         # Stores JSON
 ├── file_index.py          # Índice SQLite de nombres y rutas
 ├── search_window.py       # Panel de búsqueda de archivos
-├── screenshot.py          # Captura X11 y edición de píxeles
+├── screenshot.py          # Captura X11/Wayland y edición de píxeles
 ├── screenshot_editor.py   # Editor de recorte y marcas
 ├── hotkey.py              # Atajo global X11
 ├── pomodoro.py            # Timer

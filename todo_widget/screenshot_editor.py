@@ -25,6 +25,7 @@ from .screenshot import (
     HIGHLIGHT_COLOR,
     MARKUP_COLOR,
     Raster,
+    capture_needs_permission_notice,
     capture_root_png,
     crop_is_usable,
     default_capture_path,
@@ -32,8 +33,15 @@ from .screenshot import (
     hide_windows,
     restore_windows,
     run_off_gtk,
+    session_is_wayland,
+    set_portal_parent_window,
+    set_portal_timeout,
+    wayland_permission_notice,
     windows_still_mapped,
 )
+
+PORTAL_FIRST_TIMEOUT_S = 20
+PORTAL_RETRY_TIMEOUT_S = 90
 
 Point = Tuple[float, float]
 
@@ -435,6 +443,8 @@ class ScreenshotController:
         self.last_error: Optional[str] = None
         self.capture_thread_name: Optional[str] = None
         self._hide_waited_ms = 0
+        self._capture_attempt = 0
+        self._skip_hide = False
 
     def editor(self) -> Optional[ScreenshotEditor]:
         return self._editor
@@ -447,6 +457,18 @@ class ScreenshotController:
             return
         self._busy = True
         self.last_error = None
+        self._capture_attempt = 0
+        self._skip_hide = False
+        if capture_needs_permission_notice():
+            notify(
+                "Captura de pantalla",
+                wayland_permission_notice(),
+                urgency="normal",
+            )
+            set_portal_timeout(PORTAL_FIRST_TIMEOUT_S)
+        else:
+            set_portal_timeout(PORTAL_RETRY_TIMEOUT_S)
+        self._prepare_portal_parent()
         if self._editor is not None:
             try:
                 self._editor.hide()
@@ -480,8 +502,19 @@ class ScreenshotController:
         GLib.timeout_add(SCREENSHOT_HIDE_MS, self._begin_capture)
         return False
 
+    def _prepare_portal_parent(self) -> None:
+        parent = ""
+        for window in list(self._windows_to_hide() or []):
+            parent = _x11_parent_window(window)
+            if parent:
+                break
+        if not parent and self._editor is not None:
+            parent = _x11_parent_window(self._editor)
+        set_portal_parent_window(parent)
+
     def _begin_capture(self):
         dest = default_capture_path(self._output_dir)
+        self._prepare_portal_parent()
 
         def work():
             self.capture_thread_name = __import__("threading").current_thread().name
@@ -495,7 +528,21 @@ class ScreenshotController:
     def _on_captured(self, payload, error) -> None:
         restore_windows(self._hidden_state)
         self._hidden_state = []
+        if error and self._capture_attempt == 0 and _should_retry_desktop_capture(error):
+            self._capture_attempt = 1
+            self.last_error = str(error)
+            notify(
+                "Captura de pantalla",
+                wayland_permission_notice(),
+                urgency="normal",
+            )
+            set_portal_timeout(PORTAL_RETRY_TIMEOUT_S)
+            self._busy = True
+            self._skip_hide = True
+            GLib.timeout_add(400, self._begin_capture)
+            return
         self._busy = False
+        self._skip_hide = False
         if error:
             self.last_error = str(error)
             notify("No se pudo capturar", self.last_error, urgency="critical")
@@ -542,3 +589,32 @@ class ScreenshotController:
             self._editor.destroy()
             self._editor = None
         self._busy = False
+        self._skip_hide = False
+
+
+def _x11_parent_window(window) -> str:
+    if window is None:
+        return ""
+    try:
+        gdk_window = window.get_window()
+    except Exception:
+        return ""
+    if gdk_window is None:
+        return ""
+    xid = None
+    if hasattr(gdk_window, "get_xid"):
+        try:
+            xid = int(gdk_window.get_xid())
+        except Exception:
+            xid = None
+    if xid:
+        return f"x11:{xid:x}"
+    return ""
+
+
+def _should_retry_desktop_capture(error) -> bool:
+    text = str(error or "")
+    if session_is_wayland():
+        return True
+    needles = ("BadMatch", "XGetImage", "portal", "Wayland", "Xwayland")
+    return any(needle.lower() in text.lower() for needle in needles)
