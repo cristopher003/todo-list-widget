@@ -62,6 +62,41 @@ class FolderBar(Gtk.ScrolledWindow):
         self._box.pack_start(add_btn, False, False, 0)
         self._box.show_all()
 
+    def update_counts(self, folders, current_folder, task_counts) -> bool:
+        """Update tab labels/active state without destroying buttons.
+
+        Returns False if the folder set changed and a full rebuild is needed.
+        """
+        children = [
+            c for c in self._box.get_children()
+            if isinstance(c, Gtk.Button) and c.get_label() not in (None, "+")
+        ]
+        expected = [TODAY_FOLDER] + list(folders)
+        if len(children) != len(expected):
+            return False
+        today_count = task_counts.get(TODAY_FOLDER, 0)
+        today_btn = children[0]
+        if not (today_btn.get_label() or "").startswith(TODAY_FOLDER):
+            return False
+        today_btn.set_label(f"{TODAY_FOLDER} ({today_count})")
+        ctx = today_btn.get_style_context()
+        if current_folder == TODAY_FOLDER:
+            ctx.add_class("folder-active")
+        else:
+            ctx.remove_class("folder-active")
+        for btn, fname in zip(children[1:], folders):
+            label = btn.get_label() or ""
+            if not label.startswith(f"{fname} ("):
+                return False
+            count = task_counts.get(fname, 0)
+            btn.set_label(f"{fname} ({count})")
+            bctx = btn.get_style_context()
+            if fname == current_folder:
+                bctx.add_class("folder-active")
+            else:
+                bctx.remove_class("folder-active")
+        return True
+
     def _on_right_click(self, widget, event, folder_name):
         if event.button != 3:
             return False

@@ -114,6 +114,19 @@ def test_rebuild_with_search_query_filters_by_text(temp_store):
     assert "Buy eggs" in texts
 
 
+def test_rebuild_with_search_query_matches_short_detail(temp_store):
+    """rebuild search also matches the short task detail (Task.notes)."""
+    temp_store.add(Task(text="Call", folder=DEFAULT_FOLDER, notes="ask about invoice"))
+    temp_store.add(Task(text="Write", folder=DEFAULT_FOLDER, notes=""))
+
+    view = _make_list_view(temp_store)
+    view.rebuild(DEFAULT_FOLDER, "all", search_query="invoice")
+
+    indices = _row_indices(view)
+    assert len(indices) == 1
+    assert temp_store.tasks[indices[0]].text == "Call"
+
+
 def test_rebuild_today_with_search_query_composes(temp_store):
     """rebuild TODAY + search_query shows only today tasks matching query."""
     today = date.today().isoformat()

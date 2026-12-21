@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 import pytest
 from todo_widget.models import Task
-from todo_widget.components.task_list import is_today_task
+from todo_widget.models import is_today_task
 
 
 def _task(due):

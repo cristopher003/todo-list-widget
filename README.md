@@ -58,7 +58,11 @@ Ideal si trabajas en Linux y quieres un *second brain* mínimo, local y siempre 
 | **Prioridades** | **Carpetas** | **Notas** |
 | Alta · Media · Baja · Ninguna | Organiza por proyecto o contexto | Notas por tarea + bloc global |
 | **Recordatorios** | **Búsqueda** | **7 temas** |
-| Alertas del sistema y sonido | `Ctrl+F` en tareas y notas | Dracula, Nord, Catppuccin… |
+| Alertas del sistema y sonido | `Ctrl+F` en tareas y notas; archivos dentro del widget | Dracula, Nord, Catppuccin… |
+| **Captura** | **Recorte y marcas** | **PNG local** |
+| Oculta el widget y el FAB, luego captura | Editor con recorte, rectángulo, trazo y resaltado | Se guarda en `~/.local/share/todo-widget/screenshots/` |
+| **Portapapeles** | **Texto e imagen** | **Historial privado** |
+| Se vigila aunque el widget esté oculto | Buscar, fijar, copiar y borrar | `~/.local/share/todo-widget/clipboard/` |
 
 ---
 
@@ -116,8 +120,54 @@ Notificaciones del sistema al cerrar cada ciclo. También desde la bandeja: *Ini
 
 ### Notas
 
-- **Por tarea**: contexto extra sin ensuciar el título  
-- **Bloc de notas**: panel lateral (`Ctrl+Shift+N`) con búsqueda propia  
+- **Detalle de la tarea**: click derecho → *Detalle de la tarea...* (texto corto en la propia tarea)  
+- **Bloc de notas**: botón 📝 / `Ctrl+Shift+N` — libretas con título, pins, filtro y export Markdown  
+- **Abrir en el bloc**: desde la tarea crea/abre una nota **ligada** (no mezcla el detalle corto)  
+- Carpetas del bloc = mismas carpetas de tareas (+ General)  
+  - Monitor ancho (≥1366px): split tareas \| notas  
+  - Pantalla angosta: el bloc ocupa la ventana y se restaura al cerrar  
+
+### Búsqueda de archivos
+
+Se abre dentro del widget, agrandándolo como el bloc de notas. Indexa nombres y rutas de tu carpeta personal, omite directorios ocultos y carpetas pesadas como `node_modules`, y consulta el índice fuera del hilo GTK.
+
+| Acción | Cómo |
+|---|---|
+| Abrir | Atajo global `Ctrl+Alt+Espacio` (sesión X11) · botón 🔍 · `Ctrl+Shift+F` · bandeja *Buscar archivos...* · `python3 -m todo_widget --search` |
+| Elegir | Flechas o clic; la ruta aparece debajo de la lista |
+| Abrir archivo | `Enter` o doble clic, con la aplicación predeterminada |
+| Volver | `Esc` o **Volver**: restaura el tamaño anterior y las tareas |
+
+### Captura de pantalla
+
+Herramienta aparte del widget de 300 px. En sesión X11 lee la pantalla completa, abre un editor y guarda PNG. Antes de disparar oculta el widget de tareas, el FAB y el editor anterior para que no salgan en la foto. Al terminar restaura el widget, trae el editor al frente y avisa si la captura quedó lista o si falló.
+
+| Acción | Cómo |
+|---|---|
+| Abrir | Atajo global `Ctrl+Alt+S` (sesión X11) · botón 📷 · `Ctrl+Shift+S` · bandeja *Capturar pantalla...* · `python3 -m todo_widget --screenshot` |
+| Recortar | Herramienta **Recortar**: arrastra un rectángulo |
+| Marcar | **Rectángulo**, **Trazo** a mano alzada o **Resaltar** |
+| Copiar | **Copiar** o `Ctrl+C` en el editor: copia la imagen visible, también después de recortar o marcar |
+| Guardar | **Guardar PNG** (carpeta de capturas) o **Guardar como…** |
+| Cerrar | `Esc` |
+
+La captura y el guardado corren fuera del hilo GTK. `Ctrl+C` solo copia cuando el editor está enfocado. `Ctrl+Alt+Espacio` sigue abriendo la búsqueda de archivos.
+
+### Historial del portapapeles
+
+Panel dentro del widget. Vigila el portapapeles mientras la app está en marcha, también con el widget de tareas oculto o minimizado. Guarda texto e imágenes con un tope de 50 elementos no fijados. Los fijados no se recortan. El historial no se escribe en `tasks.json` ni en `notes.json`. Al ver una imagen el widget se agranda para la vista previa.
+
+| Acción | Cómo |
+|---|---|
+| Abrir | Atajo global `Ctrl+Alt+V` (sesión X11) · botón 📋 · `Ctrl+Shift+H` · bandeja *Historial del portapapeles...* · `python3 -m todo_widget --clipboard` |
+| Buscar | Escribe en el campo superior |
+| Copiar de nuevo | `Enter`, doble clic o **Copiar** |
+| Fijar | **Fijar** / **Quitar pin** |
+| Borrar una entrada | **Borrar** en la fila, **Borrar** abajo o `Supr` |
+| Vaciar | **Vaciar historial**: quita las no fijadas y conserva las fijadas |
+| Volver | `Esc` o **Volver** |
+
+Las imágenes se codifican y se escriben fuera del hilo GTK. La carpeta queda en modo `0700` y los archivos en `0600`. `Ctrl+Alt+Espacio` y `Ctrl+Alt+S` siguen abriendo la búsqueda y la captura.
 
 ### Temas
 
@@ -139,6 +189,9 @@ Click derecho en el icono:
 
 - Mostrar / Ocultar  
 - Agregar tarea…  
+- Buscar archivos…  
+- Capturar pantalla…  
+- Historial del portapapeles…  
 - Iniciar Pomodoro  
 - Salir  
 
@@ -155,12 +208,20 @@ Click derecho en el icono:
 
 | Atajo | Acción |
 |---|---|
-| `Ctrl+F` | Buscar tareas |
+| `Ctrl+F` | Buscar tareas (o notas en el bloc) |
+| `Ctrl+Shift+F` | Abrir búsqueda de archivos |
+| `Ctrl+Alt+Espacio` | Búsqueda de archivos desde cualquier ventana (X11) |
+| `Ctrl+Shift+S` | Capturar pantalla |
+| `Ctrl+Alt+S` | Captura de pantalla desde cualquier ventana (X11) |
+| `Ctrl+Shift+H` | Abrir historial del portapapeles |
+| `Ctrl+Alt+V` | Historial del portapapeles desde cualquier ventana (X11) |
 | `Ctrl+T` | Vista Hoy |
-| `Ctrl+Shift+N` | Panel de notas |
+| `Ctrl+Shift+N` | Abrir / cerrar bloc de notas |
+| `Ctrl+N` | Nueva nota *(en el bloc)* |
+| `↑` / `↓` | Navegar notas *(en el bloc, fuera del editor)* |
 | `Alt+N` | Enfocar campo de nueva tarea |
 | `Espacio` | Completar / descompletar selección |
-| `Supr` | Eliminar tarea seleccionada |
+| `Supr` | Eliminar tarea o nota seleccionada |
 
 ---
 
@@ -270,6 +331,9 @@ Todo vive en tu máquina, en `~/.local/share/todo-widget/`:
 | `tasks.json` | Tareas, prioridades, fechas, notas, recordatorios |
 | `config.json` | Posición, tamaño, tema, carpetas |
 | `notes.json` | Bloc de notas global |
+| `screenshots/` | Capturas PNG editadas |
+
+El índice de archivos vive en `~/.cache/todo-widget/file-index.sqlite`. No forma parte de las tareas ni de las notas.
 
 Sin cuenta. Sin sync forzada. Tus datos, tu disco.
 
@@ -288,6 +352,11 @@ todo_widget/
 ├── window.py              # Orquestación de la UI
 ├── models.py              # Task / Note
 ├── persistence.py         # Stores JSON
+├── file_index.py          # Índice SQLite de nombres y rutas
+├── search_window.py       # Panel de búsqueda de archivos
+├── screenshot.py          # Captura X11 y edición de píxeles
+├── screenshot_editor.py   # Editor de recorte y marcas
+├── hotkey.py              # Atajo global X11
 ├── pomodoro.py            # Timer
 ├── notification_scheduler.py
 ├── themes.py

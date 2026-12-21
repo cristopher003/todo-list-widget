@@ -59,6 +59,10 @@ def test_to_dict_includes_all_fields():
     assert "folder" in d
     assert "created" in d
     assert "modified" in d
+    assert "pinned" in d
+    assert "id" in d
+    assert d["id"]
+    assert d["pinned"] is False
     assert d["title"] == "Test Note"
     assert d["content"] == "Some content"
     assert d["folder"] == "Work"
@@ -105,6 +109,7 @@ def test_roundtrip_preserves_all_fields():
     assert restored.folder == original.folder
     assert restored.created == original.created
     assert restored.modified == original.modified
+    assert restored.id == original.id
 
 
 def test_update_content_title_only():
@@ -147,3 +152,53 @@ def test_update_content_no_change_keeps_modified():
     note = Note(title="Test")
     note.update_content()
     assert note.modified >= note.created
+
+def test_note_pinned_default_false():
+    note = Note(title="X")
+    assert note.pinned is False
+
+
+def test_note_pin_roundtrip_dict():
+    note = Note(title="Fija", pinned=True)
+    d = note.to_dict()
+    assert d["pinned"] is True
+    restored = Note.from_dict(d)
+    assert restored.pinned is True
+
+
+def test_note_from_dict_missing_pinned():
+    """Legacy notes without pinned field default to False."""
+    note = Note.from_dict({"title": "Old", "content": ""})
+    assert note.pinned is False
+
+
+def test_note_sort_key_pins_first():
+    a = Note(title="A", pinned=False, modified="2024-01-01T00:00:00")
+    b = Note(title="B", pinned=True, modified="2023-01-01T00:00:00")
+    assert b.sort_key < a.sort_key
+
+
+def test_note_gets_stable_id():
+    note = Note(title="hola")
+    assert note.id
+    restored = Note.from_dict({"title": "old"})
+    assert restored.id
+    again = Note.from_dict(restored.to_dict())
+    assert again.id == restored.id
+
+
+def test_note_linked_task_id_roundtrip():
+    note = Note(title="Ligada", linked_task_id="task-abc")
+    d = note.to_dict()
+    assert d["linked_task_id"] == "task-abc"
+    assert Note.from_dict(d).linked_task_id == "task-abc"
+
+
+def test_task_gets_stable_id():
+    from todo_widget.models import Task
+    t = Task(text="hola")
+    assert t.id
+    restored = Task.from_dict({"text": "old"})  # legacy without id
+    assert restored.id
+    again = Task.from_dict(restored.to_dict())
+    assert again.id == restored.id

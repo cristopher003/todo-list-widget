@@ -2,7 +2,8 @@
 Type=Application
 Name=TODO Widget
 Comment=Desktop TODO list widget
-Exec=python3 /home/cgsolis-cal-r2/Documentos/proyectos/personal/to-do/todo_widget.py
+Exec=python3 -m todo_widget
+Path=/home/cgsolis-cal-r2/Documentos/proyectos/personal/to-do
 Icon=view-list-symbolic
 Terminal=false
 Categories=Utility;

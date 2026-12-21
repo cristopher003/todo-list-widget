@@ -1,5 +1,7 @@
 # Implementación de Notas en Tareas - TODO Widget
 
+> **Nota:** este archivo describe el monolito antiguo `todo_widget.py`. La aplicación actual vive en el paquete `todo_widget/` (`python3 -m todo_widget`). El archivo raíz solo reexporta el arranque.
+
 ## Resumen
 
 Se implementó la funcionalidad de **notas o descripción adjunta a cada tarea** en el widget de escritorio TODO Widget para Linux.

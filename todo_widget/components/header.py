@@ -48,7 +48,7 @@ class HeaderBar(Gtk.EventBox):
         close_btn = Gtk.Button(label="\u2715")
         close_btn.get_style_context().add_class("close-btn")
         close_btn.set_relief(Gtk.ReliefStyle.NONE)
-        close_btn.set_tooltip_text("Cerrar")
+        close_btn.set_tooltip_text("Cerrar (salir)")
         close_btn.connect("clicked", on_close)
         box.pack_end(close_btn, False, False, 0)
 
@@ -64,6 +64,9 @@ class HeaderBar(Gtk.EventBox):
 
     def _on_press(self, widget, event):
         if event.button == 1:
+            cancel = getattr(self._window, "_cancel_recover_timeout", None)
+            if cancel:
+                cancel()
             self._dragging = True
             self._drag_start_x = event.x_root
             self._drag_start_y = event.y_root

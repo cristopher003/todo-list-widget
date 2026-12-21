@@ -304,3 +304,59 @@ def test_notes_property_triggers_load(note_store):
     _ = store2.notes
     assert store2._loaded is True
     assert len(store2.notes) == 1
+
+def test_remove_returns_note_for_undo(note_store):
+    """remove() returns the Note so UI can undo."""
+    note_store.add(Note(title="A"))
+    note_store.add(Note(title="Keep"))
+    note_store.add(Note(title="C"))
+
+    removed = note_store.remove(1)
+    assert removed is not None
+    assert removed.title == "Keep"
+    assert len(note_store.notes) == 2
+    assert note_store.notes[0].title == "A"
+    assert note_store.notes[1].title == "C"
+
+    note_store.insert(1, removed)
+    assert len(note_store.notes) == 3
+    assert note_store.notes[1].title == "Keep"
+
+
+def test_insert_clamps_index(note_store):
+    """insert() clamps out-of-range indexes."""
+    note_store.add(Note(title="Only"))
+    note_store.insert(99, Note(title="End"))
+    assert note_store.notes[-1].title == "End"
+    note_store.insert(-5, Note(title="Start"))
+    assert note_store.notes[0].title == "Start"
+
+
+def test_toggle_pin_persists(note_store):
+    note_store.add(Note(title="Pin me"))
+    assert note_store.notes[0].pinned is False
+    assert note_store.toggle_pin(0) is True
+    assert note_store.notes[0].pinned is True
+    store2 = NoteStore(note_store._path)
+    assert store2.notes[0].pinned is True
+    assert store2.toggle_pin(0) is False
+
+
+def test_get_or_create_for_task_links_once(note_store):
+    from todo_widget.models import Task
+    task = Task(text="Implementar hybrid", folder="Work")
+    i1 = note_store.get_or_create_for_task(task)
+    i2 = note_store.get_or_create_for_task(task)
+    assert i1 == i2
+    assert note_store.notes[i1].linked_task_id == task.id
+    assert note_store.notes[i1].folder == "Work"
+    assert len(note_store.notes) == 1
+
+
+def test_get_folders_merges_extra(note_store):
+    note_store.add(Note(title="N", folder="Personal"))
+    folders = note_store.get_folders(["Work", "Personal", "📅 Hoy"])
+    assert "Work" in folders
+    assert "Personal" in folders
+    assert DEFAULT_FOLDER in folders
+    assert "📅 Hoy" not in folders
