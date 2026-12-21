@@ -6,7 +6,7 @@
 #
 # Opciones:
 #   INSTALL_METHOD=deb|tarball   (default: deb, con fallback a tarball)
-#   VERSION=1.0.0                (opcional; si no, usa latest release / master)
+#   VERSION=1.1.0                (opcional; si no, usa latest release / master)
 set -euo pipefail
 
 REPO="cristopher003/todo-list-widget"
